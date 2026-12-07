@@ -42,8 +42,10 @@ crowdsim unit tests
   ok    paired difference of a portfolio with itself is exactly 0
   ok    moving 10 Gold into Rocket tips Rocket over 50%: 30 -> 4
   ok    so the check does NOT recommend that move
+  ok    no warning for a move that pays more in 95% of rooms but lowers the average (10.0 -> 9.88)
   ok    coin flip = crossed in 20-80% of rooms (a certain 26% vs 25% is not one)
   ok    frontier keeps 72/5, 70/15, 64/47, 62/56 and drops the dominated 71/4 and 60/50
+  ok    within 2 points of the frontier: also 71/4 (only 1 point behind 72/5), not 60/50
   ok    rooms are reproducible from the seed
 
-ALL TESTS PASSED: 46 of 46 checks passed
+ALL TESTS PASSED: 48 of 48 checks passed

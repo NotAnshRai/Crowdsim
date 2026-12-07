@@ -117,7 +117,7 @@ What to look at, in order:
 3. **"Regimes it is built for"** for the portfolio you like. Do you believe those regimes are
    likely?
 4. **Consistency warnings.** If moving a whole holding into another asset does better in 90%+ of
-   rooms, that's almost always a mistake.
+   rooms *and* on average, that's almost always a mistake.
 5. **Sensitivity.** If the winner changes completely between "AI 40%" and "AI 80%", or between
    the `conc` rows, the answer depends on your crowd guess, so look at the robust (p10) column.
 

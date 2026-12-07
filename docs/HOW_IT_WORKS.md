@@ -264,13 +264,15 @@ relative  worst → 0, median → 50, best → 100, linear in between (median in
   published "20.0%" is flagged as too close to call.
 - **`consistency_check`** flags holdings you should probably move. For each asset you hold (≥ 5
   coins), it moves *all* of them into each other asset and re-scores every room
-  (`score_in_room`). It warns if some move does better in ≥ 90% of rooms, where "better" means a
-  higher score, or the same score with a higher value. Because your coins are part of the room, a
+  (`score_in_room`). It warns if some move does better in ≥ 90% of rooms (a higher score, or the
+  same score with a higher value) **and** raises the average score. The second condition matters:
+  a move that wins a little in 95% of rooms but loses a lot in the other 5% is not a mistake. The
+  warning prints the average change. Because your coins are part of the room, a
   move that tips a cliff counts with its real effect. This is the Day 6 lesson made automatic: with
   P(melt and Insurance > 15%) = 0.95, moving 53 Candy into Insurance does better in 95% of rooms,
   and the check says so. *History:* the first version compared multipliers with your coins frozen,
   so in a two-asset test it recommended a move that crossed a cliff and cut the payout from 30 to
-  4. Both cases are unit tests now.
+  4. A later version counted wins but not their size. All three cases are unit tests now.
 - **`paired_diff`** gives the mean score difference between two portfolios over the same rooms,
   with its paired standard error. Shared rooms make most of the noise cancel, so "is #1 really
   better than #2?" has an answer (Day 6: +0.13 ± 0.015).
@@ -360,11 +362,14 @@ an earlier answer.
    the top 30 by p10 (`box_rec`).
 3. **Polish.** A one-coin hill-climb (`polish`): move one coin from asset i to asset j, take the
    best improving move, repeat. It runs from the top 5 by each objective.
-4. **Frontier.** `store_frontier` finds every evaluated portfolio that no other evaluated
-   portfolio beats on both mean and p10. On Day 6 there are 42, spread continuously from
-   `0/0/67/33/0` to `62/0/26/11/1`.
-5. **Select, then report.** The finalists are the top-k by each objective, the frontier (thinned
-   to at most 60), your plan and the ex-post best. They are scored on two more independent sets
+4. **Frontier.** `store_near_frontier` keeps every evaluated portfolio that no other beats by
+   ≥ 2 points on *both* mean and p10 on the search rooms (Day 6: 3,258). That's the frontier plus
+   its near-misses, because a portfolio just behind the frontier on noisy rooms may be on it on
+   fresh ones. They are all re-scored on the selection rooms, and `store_frontier` takes the exact
+   frontier there (Day 6: 51, from `0/0/67/33/0` to `62/0/26/11/1`). A brute-force re-score of all
+   317,484 evaluated portfolios finds the same 51; on Day 6 even a 0.5-point margin was enough.
+5. **Select, then report.** The finalists are the top-k by each objective, the selection-room
+   frontier, your plan and the ex-post best. They are scored on two more independent sets
    of rooms. The **selection** rooms rank them and pick the winners; the **report** rooms give
    every number printed. The best of 317,000 noisy estimates is biased upward (the winner's
    curse). If the rooms that picked the winner also reported its score, part of that bias would
@@ -397,7 +402,7 @@ that actually happened) when `[observed]` is present, and lists the coin-flip cl
 
 ## 10. Tests
 
-`run_tests` holds 46 named checks, each printed as `ok` or `FAIL (line N)`. Most of them pin down
+`run_tests` holds 48 named checks, each printed as `ok` or `FAIL (line N)`. Most of them pin down
 a promise this document makes, for example: 20.0% doesn't melt, ties count half, your 51st
 Snowcoin melts a room at 9,350, and the table equals the binary search. When you change the code,
 `make test` tells you which promise you broke.

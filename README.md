@@ -17,7 +17,7 @@ crowd and the observed results all live in a small text file, so a new puzzle of
 needs a new config, not new code.
 
 ```
-make && ./crowdsim --mode test      # 46 checks, < 1 s
+make && ./crowdsim --mode test      # 48 checks, < 1 s
 ./crowdsim --mode optimise          # whole simplex: 317k portfolios x 1,500 rooms in ~6 s on 2 cores
 ```
 
@@ -124,11 +124,13 @@ flatter it.
 | best p10 | `62/0/26/11/1` | 62.2 | 56.1 | nothing in particular: robust |
 | your plan | `53/0/42/0/5` | 58.5 | 23.0 | |
 
-**The trade-off is a continuous frontier, not a choice between two extremes.** 42 of the evaluated
-portfolios are on it: no other evaluated portfolio has both a higher mean and a higher p10. For
-example, `28/0/48/24/0` gives up 2.5 points of mean for 10 points of p10. `58/0/30/12/0` is a
-middle ground that the first version of this tool missed because it built the frontier from a
-top-15 shortlist.
+**The trade-off is a continuous frontier, not a choice between two extremes.** The optimiser
+re-scores every portfolio within 2 points of the search-room frontier (3,258 of them) on the
+selection rooms, and prints the exact frontier there: **51 portfolios**, none of which any other
+evaluated portfolio beats on both mean and p10. A brute-force check that re-scores all 317,484
+evaluated portfolios finds the same 51. For example, `28/0/48/24/0` gives up 2.5 points of mean
+for 10 points of p10, and `58/0/30/12/0` is a middle ground the first version missed because it
+built the frontier from a top-15 shortlist.
 
 Two paired comparisons, on the same rooms so most of the noise cancels:
 - the best-mean plan beats your plan by **+14.0 points (paired se 0.7)**, and the best-p10 plan by
@@ -158,8 +160,10 @@ The posterior predictive checks are where the model is honest about itself:
   The informative checks are the next two, which calibration does not target by default.
 - **The model's crowd is too uniform in two ways.** A 110.5-coin plan ranks 152nd in accepted
   rooms (90% interval 129–175), but 190th in reality. The model's most common non-listed answer is
-  sent by about 23 players; in reality, by at most 4. Real players tweaked AI answers more than the
-  model assumes, and their values were more spread out. `--abc-rank 1` makes your rank part of
+  sent by about 23 players; in reality, by at most 4. Real answers were more varied than the
+  model produces, and their values were more spread out. These data don't say *why*: AI answers
+  being edited more than the model assumes, human strategies missing from the archetype table,
+  and herding would all produce the same pattern. `--abc-rank 1` makes your rank part of
   the calibration target: 99 of the 400,000 draws are accepted instead of 639, and those rooms rank
   a 110.5-coin plan 172nd (167–186).
 
@@ -282,7 +286,7 @@ scoring, reporting, modes, tests, main. Search for `=== 6 ROOMS` and so on to ju
 
 ## Tests and reproducibility
 
-`./crowdsim --mode test` runs 46 checks ([`results/test.txt`](results/test.txt)), including:
+`./crowdsim --mode test` runs 48 checks ([`results/test.txt`](results/test.txt)), including:
 
 - the replay values: `53/0/42/0/5` = 110.5 and `0/0/0/0/100` = 200, exactly;
 - 20.0% does **not** melt Snowcoins (nor 25.0% overflow Toy, 15.0% crowd Insurance, 40.0% double
@@ -295,8 +299,9 @@ scoring, reporting, modes, tests, main. Search for `=== 6 ROOMS` and so on to ju
 - the lookup table agrees with binary search on all 1,001 possible values;
 - the reallocation check flags 53 Candy when 95% of rooms melt with Insurance > 15%, and does
   **not** recommend a move that tips a cliff against you (the 30 → 4 case);
-- the frontier keeps exactly the non-dominated points, and a coin flip means crossed in 20–80% of
-  rooms.
+- the reallocation check also ignores a move that wins in 95% of rooms but lowers the average;
+- the frontier keeps exactly the non-dominated points (and the near-frontier keeps near-misses),
+  and a coin flip means crossed in 20–80% of rooms.
 
 The CI workflow builds with `-Werror`, runs the tests and the replay, checks that
 `days/day06.cfg` matches the built-in config, and confirms that the one-thread and OpenMP builds
@@ -320,8 +325,9 @@ In plain language:
 4. **Copying and tweaking are simplified.** A player either copies an answer exactly or adds
    Gaussian noise (sd 6 coins) to its non-zero entries. The calibration shows this is too tidy.
    The model makes too many identical answers (about 23 vs at most 4 in reality) and its values
-   are too bunched up (a 110.5-coin plan ranks about 152nd, not 190th). Real players changed AI
-   answers more, and in more different ways. **This is the weakest part of the model.**
+   are too bunched up (a 110.5-coin plan ranks about 152nd, not 190th). Which part of the model is
+   wrong (how much people edit AI answers, which human strategies are missing, or herding) isn't
+   identified by these data. **This is the weakest part of the model.**
 5. **The prior is set by hand.** The group shares (55% AI, 12.5% all-in, 20% human, 12.5% random)
    and the all-in split are judgement calls, not fitted to Day 6's shares. The all-in default
    follows the brief's 10–15%, which itself drew on Day 6's 48 all-in players. The sensitivity mode
@@ -363,6 +369,14 @@ fixes:
 | The prior regime table mixed all-crowd regimes with portfolio regimes and could omit one | Columns are every regime that occurs for any portfolio, labelled clearly |
 | Replay compared an average in coins with a share in %, and failed a valid winner because an unsubmitted plan could pay more | Averages converted to %; the "could anything pay more" line is now information, not a check |
 | "Coin flip" was decided by distance, so a certain outcome (P = 1.000) could be called one | A coin flip now means crossed in 20–80% of rooms |
+
+A second review of the fixed version confirmed those fixes and raised three more points, also fixed:
+
+| Finding | Fix |
+|---|---|
+| The printed frontier was the frontier *of the finalists*, missing 14 of 51 non-dominated allocations on the selection rooms | Every portfolio within 2 points of the search-room frontier is re-scored on the selection rooms; the printed frontier now matches a brute-force re-score of all 317,484 (51 of 51) |
+| The reallocation warning counted how often a move wins, not by how much: it recommended a move that won in 95% of rooms but lowered the average payout from 10.0 to 9.6 | A move must win in ≥ 90% of rooms **and** raise the average score; the average change is printed |
+| The README attributed the calibration miss to how players edited AI answers | Reworded: the data show the model makes too many identical answers, but not which cause is responsible |
 
 
 ## License

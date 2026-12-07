@@ -1715,13 +1715,14 @@ static int order_regimes(const long *cnt, int NM, int *order) {
 
 /* Reallocation check. For each asset you hold (>= 5 coins), move ALL of it
  * into each other asset and re-score every room. Your coins are part of the
- * room, so a move that tips a cliff (e.g. pushes Toy over 25%) is counted
- * with its real effect. Warn when some move does better in >= 90% of rooms
- * ("better" = a higher score, or the same score with a higher value).
+ * room, so a move that tips a cliff (e.g. pushes Toy over 25%) counts with its
+ * real effect. Warn when some move
+ *   - does better in >= 90% of rooms ("better" = a higher score, or the same
+ *     score with a higher value), AND
+ *   - raises your average score: a move that wins a little in 95% of rooms but
+ *     loses a lot in the other 5% is not a mistake to fix.
  * Day 6: with P(melt and Insurance > 15%) = 0.95, moving 53 Candy (1.5x) into
- * Insurance (2x after a melt) does better in 95% of rooms.
- * (An earlier version compared multipliers with your coins frozen, so it could
- * recommend a move that crossed a cliff and cut the payout -- e.g. 30 -> 4.)
+ * Insurance (2x after a melt) does better in 95% of rooms and on average.
  * Returns the number of warnings. */
 static int consistency_check(const RoomSet *rs, const Game *g, const int *p, int verbose) {
   int warns = 0;
@@ -1729,6 +1730,7 @@ static int consistency_check(const RoomSet *rs, const Game *g, const int *p, int
     if (p[i] < 5) continue;
     int bj = -1;
     long bup = 0, bdown = 0;
+    double bavg = 0.0;
     for (int j = 0; j < g->A; j++) {
       if (j == i) continue;
       int q[MAXA];
@@ -1736,28 +1738,31 @@ static int consistency_check(const RoomSet *rs, const Game *g, const int *p, int
       q[j] += q[i];
       q[i] = 0;
       long up = 0, down = 0;
+      double sum = 0.0;
       for (int r = 0; r < rs->R; r++) {
         int64_t v1, v2;
         const double s1 = score_in_room(rs, g, r, p, &v1), s2 = score_in_room(rs, g, r, q, &v2);
+        sum += s2 - s1;
         if (s2 > s1 || (s2 == s1 && v2 > v1))
           up++;
         else if (s2 < s1 || v2 < v1)
           down++;
       }
-      if (up > bup) bup = up, bdown = down, bj = j;
+      if (sum > 0 && up > bup) bup = up, bdown = down, bavg = sum / rs->R, bj = j;
     }
     if (bj >= 0 && 10 * bup >= 9L * rs->R) {
       warns++;
       if (verbose)
         printf(
-            "  WARNING: moving your %d %s coins into %s does better in %.0f%% of rooms and worse in %.0f%%\n"
-            "           (cliffs the move itself crosses included). Unless it is a deliberate hedge, move "
-            "them.\n",
-            p[i], g->asset[i], g->asset[bj], 100.0 * bup / rs->R, 100.0 * bdown / rs->R);
+            "  WARNING: moving your %d %s coins into %s does better in %.0f%% of rooms, worse in %.0f%%,\n"
+            "           and changes your average score by %+.1f (cliffs the move itself crosses included).\n"
+            "           Unless it is a deliberate hedge, move them.\n",
+            p[i], g->asset[i], g->asset[bj], 100.0 * bup / rs->R, 100.0 * bdown / rs->R, bavg);
     }
   }
   if (verbose && !warns)
-    printf("  ok: no move of a whole holding into another asset does better in 90%%+ of rooms\n");
+    printf(
+        "  ok: no move of a whole holding into another asset does better in 90%%+ of rooms AND on average\n");
   return warns;
 }
 
@@ -2962,6 +2967,30 @@ static long store_frontier(const Store *s, long **out) {
   return k;
 }
 
+/* Candidates for the frontier: every portfolio that no other beats by at
+ * least eps points on BOTH mean and p10 (on the search rooms). With eps = 0
+ * this is the frontier itself; eps > 0 keeps the near-misses too, because the
+ * search rooms are noisy and a portfolio just behind the frontier there may be
+ * on it on fresh rooms. Sweep in order of mean, tracking the best p10 among
+ * portfolios whose mean is at least eps higher. */
+static long store_near_frontier(const Store *s, double eps, long **out) {
+  long *idx = xmalloc(sizeof(long) * (size_t)(s->n + 1)), *keep = xmalloc(sizeof(long) * (size_t)(s->n + 1));
+  long k = 0, ptr = 0;
+  double maxp = -HUGE_VAL;
+  for (long i = 0; i < s->n; i++) idx[i] = i;
+  FRONT_ST = s;
+  qsort(idx, (size_t)s->n, sizeof *idx, front_cmp);
+  for (long t = 0; t < s->n; t++) {
+    const long i = idx[t];
+    for (; ptr < s->n && s->mean[idx[ptr]] >= s->mean[i] + eps; ptr++)
+      if (s->p10[idx[ptr]] > maxp) maxp = s->p10[idx[ptr]];
+    if (!(maxp >= s->p10[i] + eps)) keep[k++] = i;
+  }
+  free(idx);
+  *out = keep;
+  return k;
+}
+
 /* Three independent sets of rooms, so the printed scores are not inflated:
  *   search rooms     find the candidates (every split is scored on them);
  *   selection rooms  rank the finalists and pick the winners;
@@ -3019,7 +3048,8 @@ static void print_finalists(const Game *g, const Finalist *f, const int *ord, in
 static int mode_optimise(const Config *cf, const Opts *op, const Posterior *post) {
   const Game *g = &cf->g;
   const Observed *o = &cf->o;
-  const int A = g->A, NM = 1 << g->F, FMAX = 60;
+  const int A = g->A, NM = 1 << g->F;
+  const double EPS = 2.0; /* frontier candidates: within 2 points of the search-room frontier */
   const int R = op->rooms > 0 ? op->rooms : 1500, VR = op->val_rooms > 0 ? op->val_rooms : 4000;
   const int step = op->step > 0 ? op->step : 2, K = op->top;
   char b1[160], b2[160];
@@ -3037,24 +3067,50 @@ static int mode_optimise(const Config *cf, const Opts *op, const Posterior *post
   printf("  rooms    %d simulated rooms of %d players  (%.1fs)\n", R, g->n, wall_seconds() - t0);
   OptRun run;
   optimise_core(cf, &rs, step, K, op->centres, &run, 1);
-  long *front;
-  const long nfront = store_frontier(&run.st, &front);
+  double tv = wall_seconds();
+  RoomSet ss = roomset_build(cf, post, VR, g->n, op->seed, STREAM_VALID);
+  RoomSet vs = roomset_build(cf, post, VR, g->n, op->seed, STREAM_REPORT);
 
-  /* finalists: top K by mean, top K by p10, the search-room frontier (thinned
-   * evenly to FMAX if longer), your plan and the ex-post best */
-  Finalist *fin = xcalloc((size_t)(2 * K + FMAX + 2), sizeof(Finalist));
+  /* The frontier, done properly: take every portfolio within EPS points of the
+   * search-room frontier, re-score them all on the selection rooms, and keep
+   * the exact frontier there. (Re-scoring all ~317,000 instead finds the same
+   * points on Day 6; this costs a fraction of a second instead of ~17 s.) */
+  long *near, *front;
+  const long nnear = store_near_frontier(&run.st, EPS, &near);
+  const long nsfront = store_frontier(&run.st, &front);
+  free(front);
+  int *nlist = xmalloc(sizeof(int) * (size_t)A * (size_t)(nnear + 1));
+  double *nm = xmalloc(sizeof(double) * (size_t)(nnear + 1)),
+         *np10 = xmalloc(sizeof(double) * (size_t)(nnear + 1));
+  for (long i = 0; i < nnear; i++) alloc_decode(run.st.code[near[i]], A, g->coins, nlist + (size_t)i * A);
+  eval_list(cf, &ss, nlist, nnear, nm, np10);
+  Store sel;
+  store_init(&sel, nnear + 16);
+  for (long i = 0; i < nnear; i++)
+    store_add(&sel, alloc_code(nlist + (size_t)i * A, A, g->coins), nm[i], np10[i]);
+  const long nfront = store_frontier(&sel, &front);
+
+  /* finalists: top K by mean, top K by p10, the selection-room frontier, your
+   * plan and the ex-post best */
+  Finalist *fin = xcalloc((size_t)(2 * K + nfront + 2), sizeof(Finalist));
   int nf = 0, p[MAXA];
   double *scratch = xmalloc(sizeof(double) * (size_t)(R > VR ? R : VR));
   for (int pass = 0; pass < 3; pass++) {
-    const long cnt = pass < 2 ? run.k : (nfront < FMAX ? nfront : FMAX);
+    const long cnt = pass < 2 ? run.k : nfront;
     for (long i = 0; i < cnt; i++) {
-      const long s = pass == 0   ? run.top_mean[i]
-                     : pass == 1 ? run.top_p10[i]
-                                 : front[nfront <= FMAX ? i : i * (nfront - 1) / (FMAX - 1)];
-      alloc_decode(run.st.code[s], A, g->coins, p);
+      const uint64_t code = pass == 0   ? run.st.code[run.top_mean[i]]
+                            : pass == 1 ? run.st.code[run.top_p10[i]]
+                                        : sel.code[front[i]];
+      const long s = store_find(&run.st, code);
+      alloc_decode(code, A, g->coins, p);
       fin_add(fin, &nf, A, p, run.st.mean[s], run.st.p10[s]);
     }
   }
+  free(near);
+  free(nlist);
+  free(nm);
+  free(np10);
+  store_free(&sel);
   long dummy = 0;
   for (int t = 1; t <= 2; t++) {
     const int *q = t == 1 ? (o->have_my ? o->my : NULL) : (o->have_best ? o->best : NULL);
@@ -3062,9 +3118,6 @@ static int mode_optimise(const Config *cf, const Opts *op, const Posterior *post
     const long s = ensure_eval(cf, &rs, &run.st, q, scratch, &dummy);
     fin[fin_add(fin, &nf, A, q, run.st.mean[s], run.st.p10[s])].tag = t;
   }
-  double tv = wall_seconds();
-  RoomSet ss = roomset_build(cf, post, VR, g->n, op->seed, STREAM_VALID);
-  RoomSet vs = roomset_build(cf, post, VR, g->n, op->seed, STREAM_REPORT);
   OMP(omp parallel) {
     double *scr = xmalloc(sizeof(double) * (size_t)VR);
     OMP(omp for schedule(dynamic, 1))
@@ -3098,9 +3151,10 @@ static int mode_optimise(const Config *cf, const Opts *op, const Posterior *post
   print_finalists(g, fin, ord, K, nf, 1);
   const int best_p10 = ord[0];
 
-  printf("\nTrade-off: %ld evaluated portfolios are on the search-room frontier (none of the others has\n"
-         "both a higher mean and a higher p10); %ld of them were re-scored. The frontier of the finalists:\n",
-         nfront, nfront < FMAX ? nfront : (long)FMAX);
+  printf("\nTrade-off: the Pareto front on the selection rooms -- every portfolio that no other has beaten\n"
+         "on both mean and p10. Candidates: the %ld evaluated portfolios within %.0f points of the\n"
+         "search-room frontier (which itself has %ld). %ld of them are on the selection-room frontier:\n",
+         nnear, EPS, nsfront, nfront);
   printf("  %-15s %15s | %15s\n", "allocation", "selection rooms", "report rooms");
   printf("  %-15s %7s %7s | %7s %7s\n", "", "mean", "p10", "mean", "p10");
   qsort(ord, (size_t)nf, sizeof *ord, fin_cmp_mean);
@@ -3565,6 +3619,26 @@ static int run_tests(void) {
     free(t->g.mult);
     free(t);
   }
+  /* ... and it weighs the SIZE of gains and losses, not only how often */
+  {
+    static const char *RARE = "[game]\nname rare loss\ncoins 10\nplayers 2\nscoring value\n"
+                              "asset Safe 1\nasset Risky 1.04\nasset Flag 1\nrule Risky = 0 if Flag > 25\n"
+                              "[crowd]\ngroup g 1\narch a g 1 exact 10/0/0\n";
+    Config *t = xmalloc(sizeof *t);
+    config_parse(t, RARE, "rare-loss test game");
+    RoomSet rs = {100, 2, 1, xcalloc(100, sizeof(Room))};
+    for (int r = 0; r < 100; r++) { /* in 5 rooms the other player crowds Flag and Risky pays 0 */
+      int al[6] = {10, 0, 0, 10, 0, 0};
+      if (r >= 95) al[0] = 0, al[2] = 10;
+      room_finish(&rs.room[r], &t->g, 2, al);
+    }
+    const int safe[3] = {10, 0, 0};
+    CHECK(consistency_check(&rs, &t->g, safe, 0) == 0,
+          "no warning for a move that pays more in 95%% of rooms but lowers the average (10.0 -> 9.88)");
+    roomset_free(&rs);
+    free(t->g.mult);
+    free(t);
+  }
   /* coin flips are decided by the crossing probability, not the distance */
   CHECK(is_coin_flip(0.54) && is_coin_flip(0.2) && !is_coin_flip(1.0) && !is_coin_flip(0.05),
         "coin flip = crossed in 20-80%% of rooms (a certain 26%% vs 25%% is not one)");
@@ -3578,6 +3652,9 @@ static int run_tests(void) {
     const long k = store_frontier(&st, &fr);
     CHECK(k == 4 && fr[0] == 0 && fr[1] == 1 && fr[2] == 2 && fr[3] == 3,
           "frontier keeps 72/5, 70/15, 64/47, 62/56 and drops the dominated 71/4 and 60/50");
+    free(fr);
+    const long k2 = store_near_frontier(&st, 2.0, &fr);
+    CHECK(k2 == 5, "within 2 points of the frontier: also 71/4 (only 1 point behind 72/5), not 60/50");
     free(fr);
     store_free(&st);
   }
