@@ -381,7 +381,7 @@ Snowcoin melts a room at 9,350, and the table equals the binary search. When you
   the importance weights were very uneven. It was removed: simpler, faster and easier to explain.
 - **Duplicate test off by default.** "No other answer sent by more than 6 players" is real
   information, but the crowd model can't satisfy it easily (it makes too many identical answers),
-  and enforcing it makes acceptance about 300 times rarer. It is reported as a predictive check
+  and enforcing it makes acceptance about 130 times rarer (5 mixes accepted out of 400,000 draws instead of 639). It is reported as a predictive check
   and available as `--abc-dupes 1`. It's one of the clearest signs of where the model should
   improve.
 - **One file.** This was a requirement of the brief. The numbered sections and "use only what's

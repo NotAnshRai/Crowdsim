@@ -2144,7 +2144,7 @@ static int mode_prior(const Config *cf, const Opts *op, const Posterior *post) {
  *          |simulated - real| <= 2 sqrt(real) + 2;
  *        - optional (--abc-dupes 1): no other answer sent by more than
  *          others_max + 2 players. Off by default because it makes
- *          acceptance ~300x rarer; it is always reported as a check.
+ *          acceptance ~130x rarer; it is always reported as a check.
  * The accepted mixes are draws from the posterior: crowds that could have
  * produced the real room. The acceptance rate is itself an answer: the
  * prior probability of a room like the real one.
