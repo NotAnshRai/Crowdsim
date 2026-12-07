@@ -1,27 +1,41 @@
 crowdsim | Day 6 - North Pole Commodity Exchange | built-in Day 6 config | seed 20261206 | 2 threads
 
-SENSITIVITY: re-optimise with a different crowd mix (other groups rescaled to fit)
+SENSITIVITY: re-optimise under different crowd assumptions
+  all-in / AI rows: that group's mean share (the other groups rescaled to fit)
+  conc rows: both Dirichlet concentrations scaled -- same average crowd, more or less
+  room-to-room variation. Monte Carlo standard errors only measure noise WITHIN one model;
+  these rows show how much the model choice itself moves the answer.
 1000 rooms per scenario (the same random streams in every scenario), coarse step 2 + refine + polish;
 winners re-scored on 1000 fresh rooms
 (allocations and multipliers are listed as Candy/Reindeer/Toy/Snowcoins/Insurance)
 
-scenario         melt toy_crowd ins_crowd  stampede  | best by mean     mean   p10 | best by p10       p10  mean
-baseline         0.53      0.42      1.00      0.00  | 0/0/67/33/0      72.3   4.9 | 62/0/26/11/1     55.8  61.9
-all-in  5%       0.40      0.46      1.00      0.00  | 0/0/62/38/0      76.8   3.0 | 62/0/25/12/1     56.1  62.5
-all-in 10%       0.50      0.43      1.00      0.00  | 0/0/67/33/0      72.7   4.3 | 62/0/26/11/1     55.9  62.0
-all-in 20%       0.64      0.38      1.00      0.00  | 0/0/72/28/0      71.3   7.5 | 62/0/26/11/1     56.0  61.8
-AI     40%       0.65      0.32      1.00      0.00  | 0/0/72/28/0      73.6   6.4 | 61/0/27/11/1     56.4  62.3
-AI     60%       0.51      0.43      1.00      0.00  | 0/0/67/33/0      72.4   4.5 | 62/0/26/11/1     56.2  62.2
-AI     80%       0.33      0.58      1.00      0.00  | 0/0/62/38/0      78.1   2.6 | 63/0/24/12/1     56.1  64.1
-(cliff columns: P(crossed) in a room of crowd players)   21.2s
+scenario         melt toy_crowd ins_crowd  stampede   real  | best by mean     mean   p10 | best by p10       p10  mean
+baseline         0.53      0.42      1.00      0.00  0.177  | 0/0/67/33/0      72.3   4.9 | 62/0/26/11/1     55.8  61.9
+all-in  5%       0.40      0.46      1.00      0.00  0.134  | 0/0/62/38/0      76.8   3.0 | 62/0/25/12/1     56.1  62.5
+all-in 10%       0.50      0.43      1.00      0.00  0.172  | 0/0/67/33/0      72.7   4.3 | 62/0/26/11/1     55.9  62.0
+all-in 20%       0.64      0.38      1.00      0.00  0.191  | 0/0/72/28/0      71.3   7.5 | 62/0/26/11/1     56.0  61.8
+AI     40%       0.65      0.32      1.00      0.00  0.173  | 0/0/72/28/0      73.6   6.4 | 61/0/27/11/1     56.4  62.3
+AI     60%       0.51      0.43      1.00      0.00  0.178  | 0/0/67/33/0      72.4   4.5 | 62/0/26/11/1     56.2  62.2
+AI     80%       0.33      0.58      1.00      0.00  0.144  | 0/0/62/38/0      78.1   2.6 | 63/0/24/12/1     56.1  64.1
+conc  x1/4       0.51      0.41      0.97      0.00  0.172  | 0/0/67/33/0      75.3   4.7 | 62/0/27/11/0     55.0  66.4
+conc  x1/2       0.54      0.41      1.00      0.00  0.174  | 0/0/67/33/0      73.4   5.4 | 62/0/26/11/1     56.4  63.7
+conc    x2       0.56      0.41      1.00      0.00  0.178  | 0/0/67/33/0      70.4   4.7 | 62/0/26/11/1     55.9  60.9
+conc    x4       0.58      0.41      1.00      0.00  0.181  | 0/0/72/28/0      69.8   4.9 | 62/0/26/11/1     56.0  60.4
+fixed mix        0.65      0.37      1.00      0.00  0.203  | 0/0/73/27/0      67.6   4.7 | 62/0/26/11/1     55.4  59.4
+(cliff columns: P(crossed) in a room of crowd players; real: P(the regime that actually happened))   41.6s
 
-Close to a coin flip (median share within 3 pts of the cliff)
-  baseline    melt median 20.2% vs 20%; toy_crowd median 24.4% vs 25%
-  all-in  5%  melt median 19.5% vs 20%; toy_crowd median 24.8% vs 25%
-  all-in 10%  melt median 20.0% vs 20%; toy_crowd median 24.6% vs 25%
-  all-in 20%  melt median 21.0% vs 20%; toy_crowd median 24.0% vs 25%
-  AI     40%  melt median 20.9% vs 20%; toy_crowd median 23.9% vs 25%
-  AI     60%  melt median 20.1% vs 20%; toy_crowd median 24.6% vs 25%
-  AI     80%  melt median 19.0% vs 20%; toy_crowd median 25.5% vs 25%
+Coin flips (cliffs crossed in 20-80% of rooms)
+  baseline    melt (P = 0.53), toy_crowd (P = 0.42)
+  all-in  5%  melt (P = 0.40), toy_crowd (P = 0.46)
+  all-in 10%  melt (P = 0.50), toy_crowd (P = 0.43)
+  all-in 20%  melt (P = 0.64), toy_crowd (P = 0.38)
+  AI     40%  melt (P = 0.65), toy_crowd (P = 0.32)
+  AI     60%  melt (P = 0.51), toy_crowd (P = 0.43)
+  AI     80%  melt (P = 0.33), toy_crowd (P = 0.58)
+  conc  x1/4  melt (P = 0.51), toy_crowd (P = 0.41)
+  conc  x1/2  melt (P = 0.54), toy_crowd (P = 0.41)
+  conc    x2  melt (P = 0.56), toy_crowd (P = 0.41)
+  conc    x4  melt (P = 0.58), toy_crowd (P = 0.41)
+  fixed mix   melt (P = 0.65), toy_crowd (P = 0.37)
 
-[done in 21.2s]
+[done in 41.6s]

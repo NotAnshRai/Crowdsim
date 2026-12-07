@@ -17,7 +17,7 @@ crowd and the observed results all live in a small text file, so a new puzzle of
 needs a new config, not new code.
 
 ```
-make && ./crowdsim --mode test      # 41 checks, < 1 s
+make && ./crowdsim --mode test      # 46 checks, < 1 s
 ./crowdsim --mode optimise          # whole simplex: 317k portfolios x 1,500 rooms in ~6 s on 2 cores
 ```
 
@@ -104,20 +104,40 @@ crowded) had a prior probability of 0.177. That made it the least likely of the 
 mattered.** Under the prior, your plan scored 57.6 on average. The ex-post winner `0/0/0/0/100`
 scored only 46.8, because it is worth nothing unless Snowcoins melt.
 
+Treat 0.177 as "under this crowd model", not as a fact about the day. Its Monte Carlo error is
+±0.006, but reasonable changes to the crowd model move it between 0.134 and 0.203 (see
+sensitivity below). The model choice matters far more than the simulation noise.
+
 ### 3. Searching everything ([`results/optimise.txt`](results/optimise.txt))
 
-The optimiser covered all 316,251 splits in steps of 2 coins, refined around the top 30 at step 1
-and hill-climbed from the best. It then re-scored the finalists on 4,000 fresh rooms:
+The optimiser scores all 316,251 splits in steps of 2 coins on 1,500 search rooms, refines around
+the best at step 1, and hill-climbs. Then it uses **three independent sets of rooms**: the search
+rooms find candidates, 4,000 *selection* rooms rank them and pick the winners, and 4,000 *report*
+rooms give every number shown. Quoting a winner's score on the same rooms that picked it would
+flatter it.
 
 | | Allocation | Mean | p10 | What it bets on |
 |---|---|---|---|---|
-| best mean | `0/0/67/33/0` | 72.1 | 4.7 | any regime **except** melt + Toy over |
-| best p10 | `62/0/26/11/1` | 62.1 | 56.3 | nothing in particular: robust |
-| your plan | `53/0/42/0/5` | 57.7 | 23.3 | |
+| best mean | `0/0/67/33/0` | 72.5 | 4.9 | any regime **except** melt + Toy over (where it scores 5) |
+| in between | `28/0/48/24/0` | 70.0 | 14.9 | |
+| in between | `58/0/30/12/0` | 64.1 | 47.9 | |
+| best p10 | `62/0/26/11/1` | 62.2 | 56.1 | nothing in particular: robust |
+| your plan | `53/0/42/0/5` | 58.5 | 23.0 | |
 
-The Pareto front has a gap between the two families: you pick the gamble or the hedge, and nothing
-in between does well on both. The p10-optimal portfolio sits right where the "iterated between
-AIs" players ended up (60–66 Candy).
+**The trade-off is a continuous frontier, not a choice between two extremes.** 42 of the evaluated
+portfolios are on it: no other evaluated portfolio has both a higher mean and a higher p10. For
+example, `28/0/48/24/0` gives up 2.5 points of mean for 10 points of p10. `58/0/30/12/0` is a
+middle ground that the first version of this tool missed because it built the frontier from a
+top-15 shortlist.
+
+Two paired comparisons, on the same rooms so most of the noise cancels:
+- the best-mean plan beats your plan by **+14.0 points (paired se 0.7)**, and the best-p10 plan by
+  +3.6 (se 0.4);
+- #1 vs #2 by mean (`0/0/67/33/0` vs `0/0/68/32/0`) is +0.13 (se 0.015). That's real but
+  negligible, so the exact split near the top doesn't matter.
+
+The robust plan would not have rescued Day 6: in the regime that happened it pays 108 coins,
+slightly below your 110.5. Only a bet on melt + Toy over would have.
 
 ### 4. Calibration: which crowds could have produced Day 6? ([`results/calibrate.txt`](results/calibrate.txt))
 
@@ -125,12 +145,17 @@ Rejection ABC drew 400,000 crowd mixes. **639 were accepted (0.16%): about 1 sim
 looks like the real one.** The posterior moved the "random" group from 12.5% to 18.6%, because
 random players were the only way to reach 6.1% Reindeer, and the AI group from 55% to 51%.
 Optimising against the accepted crowds ([`results/optimise_posterior.txt`](results/optimise_posterior.txt))
-gives `0/0/31/0/69` as the best mean (70.9). That is almost exactly the `0/0/30/0/70` that four real
-players sent. Against that crowd, 100 Insurance scores 68.9 and your plan 60.8.
+gives `0/0/31/0/69` as the best mean (71.8). That is almost exactly the `0/0/30/0/70` that four real
+players sent. Against that crowd, 100 Insurance scores 69.6 and your plan 61.3. The frontier also
+shows `80/0/20/0/0` at a mean of 70.2 with a p10 of 36, against 6 for the best-mean plan: almost the
+same average with a far better bad day.
 
 The posterior predictive checks are where the model is honest about itself:
 
-- 100 Insurance is the top value in 100% of accepted rooms (the spec asked for "at or near the top").
+- 100 Insurance is the top value in 100% of accepted rooms (the spec asked for "at or near the
+  top"). **This is not an independent check.** Calibration requires the real regime, and in that
+  regime Insurance's 2x is the highest multiplier, so 100 Insurance tops the room by construction.
+  The informative checks are the next two, which calibration does not target by default.
 - **The model's crowd is too uniform in two ways.** A 110.5-coin plan ranks 152nd in accepted
   rooms (90% interval 129–175), but 190th in reality. The model's most common non-listed answer is
   sent by about 23 players; in reality, by at most 4. Real players tweaked AI answers more than the
@@ -140,17 +165,24 @@ The posterior predictive checks are where the model is honest about itself:
 
 ### 5. Sensitivity ([`results/sensitivity.txt`](results/sensitivity.txt))
 
-| Scenario | P(melt) | P(Toy > 25%) | Best by mean | Best by p10 |
-|---|---|---|---|---|
-| baseline | 0.53 | 0.42 | `0/0/67/33/0` | `62/0/26/11/1` |
-| all-in 5% | 0.40 | 0.46 | `0/0/62/38/0` | `62/0/25/12/1` |
-| all-in 20% | 0.64 | 0.38 | `0/0/72/28/0` | `62/0/26/11/1` |
-| AI 40% | 0.65 | 0.32 | `0/0/72/28/0` | `61/0/27/11/1` |
-| AI 80% | 0.33 | 0.58 | `0/0/62/38/0` | `63/0/24/12/1` |
+"real" is P(the regime that actually happened). The `conc` rows keep the same average crowd but
+scale how much it varies from room to room; "fixed mix" gives every room the average crowd.
 
-The gamble only shifts its Toy/Snow mix as the melt probability moves. The robust answer barely
-moves at all. In every scenario the median Snowcoin and Toy shares stay within 3 points of their
-cliffs, so both are flagged as coin flips.
+| Scenario | P(melt) | P(Toy > 25%) | real | Best by mean | Best by p10 |
+|---|---|---|---|---|---|
+| baseline | 0.53 | 0.42 | 0.177 | `0/0/67/33/0` | `62/0/26/11/1` |
+| all-in 5% | 0.40 | 0.46 | 0.134 | `0/0/62/38/0` | `62/0/25/12/1` |
+| all-in 20% | 0.64 | 0.38 | 0.191 | `0/0/72/28/0` | `62/0/26/11/1` |
+| AI 40% | 0.65 | 0.32 | 0.173 | `0/0/72/28/0` | `61/0/27/11/1` |
+| AI 80% | 0.33 | 0.58 | 0.144 | `0/0/62/38/0` | `63/0/24/12/1` |
+| conc ×¼ | 0.51 | 0.41 | 0.172 | `0/0/67/33/0` | `62/0/27/11/0` |
+| conc ×4 | 0.58 | 0.41 | 0.181 | `0/0/72/28/0` | `62/0/26/11/1` |
+| fixed mix | 0.65 | 0.37 | 0.203 | `0/0/73/27/0` | `62/0/26/11/1` |
+
+The gamble shifts its Toy/Snow mix as the melt probability moves; the robust answer barely moves.
+A cliff counts as a **coin flip** when it is crossed in 20–80% of rooms. Being near the threshold
+isn't enough, because a crowd that always sits at 26% against a 25% cliff is near it but certain.
+By that rule, melt and the Toy cliff are coin flips in every scenario.
 
 ## How it works
 
@@ -162,7 +194,7 @@ flowchart LR
   GAME --> ROOMS
   ROOMS --> SCORE["SCORING<br/>sorted values -><br/>rank by binary search /<br/>lookup table"]
   SCORE --> PRIOR[prior]
-  SCORE --> OPT["optimise<br/>coarse grid -> refine -><br/>hill-climb -> validate"]
+  SCORE --> OPT["optimise<br/>coarse grid -> refine -><br/>hill-climb -> select -> report"]
   SCORE --> SENS[sensitivity]
   CROWD --> ABC["calibrate<br/>rejection ABC"]
   CFG --> REPLAY[replay]
@@ -183,8 +215,9 @@ The ideas that make it fast and correct:
 - **Common random numbers.** Every portfolio faces the same simulated rooms, so comparing
   portfolios is not swamped by sampling noise. Each room has its own random stream, seeded from
   `(seed, stream, room)`, so results are identical with any thread count.
-- **No winner's curse.** The best portfolios are picked on one set of rooms and reported on a
-  fresh, independent set. Both numbers are printed ("search" and "valid").
+- **Three sets of rooms against the winner's curse.** Candidates are found on search rooms,
+  winners are picked on selection rooms, and every printed number comes from a third, untouched set
+  of report rooms. Close calls get a paired standard error.
 
 The full walkthrough, section by section with the maths and the design choices, is in
 [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md).
@@ -212,7 +245,7 @@ crowdsim [--mode replay|prior|calibrate|optimise|sensitivity|test] [options]
   --scoring rank|value|relative
   --top K                rows in the top-K tables (default 15)
   --centres K            refine around the top K of the coarse pass (default 30)
-  --val-rooms R          fresh validation rooms for optimise (default 4000)
+  --val-rooms R          selection rooms and report rooms for optimise (default 4000 each)
   --abc-draws D          crowd mixes drawn by calibrate (default 400000)
   --abc-tol X            share tolerance in points (default 1.5)
   --abc-regime 0|1       also require the observed regime (default 1)
@@ -249,7 +282,7 @@ scoring, reporting, modes, tests, main. Search for `=== 6 ROOMS` and so on to ju
 
 ## Tests and reproducibility
 
-`./crowdsim --mode test` runs 41 checks ([`results/test.txt`](results/test.txt)), including:
+`./crowdsim --mode test` runs 46 checks ([`results/test.txt`](results/test.txt)), including:
 
 - the replay values: `53/0/42/0/5` = 110.5 and `0/0/0/0/100` = 200, exactly;
 - 20.0% does **not** melt Snowcoins (nor 25.0% overflow Toy, 15.0% crowd Insurance, 40.0% double
@@ -260,7 +293,10 @@ scoring, reporting, modes, tests, main. Search for `=== 6 ROOMS` and so on to ju
 - every split counted: 10,626 at step 5, 316,251 at step 2, 4,598,126 at step 1;
 - your 51st Snowcoin melts a room where the others hold 9,350;
 - the lookup table agrees with binary search on all 1,001 possible values;
-- the consistency check flags 53 Candy when P(melt and Insurance > 15%) = 0.95.
+- the reallocation check flags 53 Candy when 95% of rooms melt with Insurance > 15%, and does
+  **not** recommend a move that tips a cliff against you (the 30 → 4 case);
+- the frontier keeps exactly the non-dominated points, and a coin flip means crossed in 20–80% of
+  rooms.
 
 The CI workflow builds with `-Werror`, runs the tests and the replay, checks that
 `days/day06.cfg` matches the built-in config, and confirms that the one-thread and OpenMP builds
@@ -302,9 +338,32 @@ In plain language:
    far from every good step-2 point would be missed. On Day 6 that didn't happen: `--step 1`
    searches all 4,598,126 splits (73 s on 2 cores) and finds exactly the same top 3 by mean and by
    p10 as the 6-second default.
-9. **Monte Carlo error is reported, not eliminated.** Every probability has a standard error, and
-   differences between nearby portfolios (e.g. `0/0/67/33/0` vs `0/0/68/32/0`) are well inside the
-   noise.
+9. **Monte Carlo error is the small error.** Every probability has a standard error, and close
+   calls get a paired one (`0/0/67/33/0` beats `0/0/68/32/0` by 0.13 ± 0.015: real, but
+   negligible). The bigger uncertainty is the crowd model itself, which moves P(the real outcome)
+   between 0.13 and 0.20.
+10. **It was judged after the fact.** Every Day 6 number here was produced after the reveal. The
+    honest test is prospective: before the next comparable day, write down the decision rule
+    (e.g. "play the frontier point with p10 ≥ 40 and the best mean"), save the `prior` output with
+    its date, and compare it afterwards with a simple baseline, such as equal odds on every regime.
+
+## Changes after an independent review
+
+The first public version was audited by an independent review, which reproduced the tests and the
+headline numbers and then found real problems. All are fixed, and the numbers above reflect the
+fixes:
+
+| Finding | Fix |
+|---|---|
+| The Pareto front was built from a top-15 shortlist, hiding 45 of 51 non-dominated allocations; the README claimed a "gap" between gamble and hedge | The frontier is computed over **every** evaluated portfolio, then re-scored; the claim is withdrawn |
+| The "fresh" rooms both picked the winners and reported their scores | Three independent room sets (search, selection, report) and paired standard errors for close calls |
+| Monte Carlo errors were presented as if they were the uncertainty | Sensitivity now varies the crowd's room-to-room variation too, and reports P(real regime) per scenario |
+| "100 Insurance is on top" was presented as a check, but follows from the acceptance rule | Labelled as implied, not independent |
+| The reallocation warning froze your coins, so it could recommend a move that crossed a cliff (payout 30 → 4) | The check now makes the move in every room and re-scores it |
+| The prior regime table mixed all-crowd regimes with portfolio regimes and could omit one | Columns are every regime that occurs for any portfolio, labelled clearly |
+| Replay compared an average in coins with a share in %, and failed a valid winner because an unsubmitted plan could pay more | Averages converted to %; the "could anything pay more" line is now information, not a check |
+| "Coin flip" was decided by distance, so a certain outcome (P = 1.000) could be called one | A coin flip now means crossed in 20–80% of rooms |
+
 
 ## License
 

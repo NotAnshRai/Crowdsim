@@ -39,7 +39,7 @@ Final value in this regime (sum of coins x multiplier)
 Checks
   [ok] your plan 53/0/42/0/5 = 110.5 coins (published 110.5)
   [ok] best plan 0/0/0/0/100 = 200.0 coins (published 200, sent by 18 players)
-  [ok] nothing can beat it in this regime: the most any plan can make is 200.0
+  [info] the most any plan could make in this regime is 200.0 -- the best plan reached it
   [ok] average allocation 21/6/26/21/26 matches the published shares (everyone invests all 100 coins)
 
 Your rank 190 of 470 with 59.5 points decodes as (rank = 1 + players above you):

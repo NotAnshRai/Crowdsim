@@ -17,7 +17,7 @@ Crowd prior: share of the room per group (varies from room to room; conc_groups 
   rejected  a share more than tol away              300899
   rejected  wrong regime                              1459
   rejected  common-answer counts implausible          1621
-  ACCEPTED                                             639   (0.16%)   21.9s
+  ACCEPTED                                             639   (0.16%)   22.5s
 
 How likely was a room like the real one under the prior? P = 1.60e-03 (se 6.3e-05),
 i.e. about 1 simulated room in 626 looks like it.
@@ -84,7 +84,8 @@ Posterior predictive checks (accepted rooms vs what happened)
   most common OTHER answer: 22.7 players [90%: 10-45]   real: at most 4   <- the model copies AI answers too exactly
   a 110.5-coin plan ranks 152th [90%: 129-175]   real: 190th   (within 23 places in 15% of rooms)
   0/0/0/0/100 is the top value in 100% of rooms, shared by 13 players (median; real 18)
+    (not an independent check: requiring the real regime already fixes which asset pays most)
 
 Saved the 639 accepted crowd mixes to days/day06_posterior.txt (reuse them with --posterior days/day06_posterior.txt)
 
-[done in 22.0s]
+[done in 22.6s]

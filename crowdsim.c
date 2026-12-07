@@ -76,7 +76,7 @@
 #define PI       3.14159265358979323846
 
 /* Random-stream families: each purpose gets its own family of streams, so
- * e.g. the validation rooms are independent of the search rooms. */
+ * e.g. the selection and report rooms are independent of the search rooms. */
 enum {
   STREAM_PRIOR = 1,
   STREAM_SEARCH,
@@ -85,7 +85,8 @@ enum {
   STREAM_SENS,
   STREAM_SENS_VALID,
   STREAM_MEANS,
-  STREAM_GROUPS
+  STREAM_GROUPS,
+  STREAM_REPORT
 };
 
 enum { SC_RANK, SC_VALUE, SC_RELATIVE };
@@ -1589,6 +1590,33 @@ static void eval_portfolio(const RoomSet *rs, const Game *g, int scoring, const 
   }
 }
 
+/* Your score in room r if you play p (the regime includes your coins). */
+static double score_in_room(const RoomSet *rs, const Game *g, int r, const int *p, int64_t *value) {
+  const Room *rm = &rs->room[r];
+  unsigned mask;
+  const int b = room_block(rm, g, p, &mask);
+  const int64_t v = value_of(g, p, mask);
+  if (value) *value = v;
+  return score_from(g->scoring, rm, rs->m, b, v, room_lohi(rm, g, rs->m, b, v));
+}
+
+/* Mean of (score of p - score of q) over the rooms, with its PAIRED standard
+ * error. Both portfolios face the same rooms, so most of the room-to-room
+ * noise cancels and small differences can be told apart. */
+static void paired_diff(const RoomSet *rs, const Game *g, const int *p, const int *q, double *mean,
+                        double *se) {
+  double s = 0.0, s2 = 0.0;
+  for (int r = 0; r < rs->R; r++) {
+    const double d = score_in_room(rs, g, r, p, NULL) - score_in_room(rs, g, r, q, NULL);
+    s += d;
+    s2 += d * d;
+  }
+  const int R = rs->R;
+  *mean = s / R;
+  const double var = R > 1 ? (s2 - s * s / R) / (R - 1) : 0.0;
+  *se = sqrt(var > 0 ? var / R : 0.0);
+}
+
 /* ============================================================= 8 REPORTING */
 
 static char *alloc_str(const int *p, int A, char *buf, size_t sz) {
@@ -1685,37 +1713,51 @@ static int order_regimes(const long *cnt, int NM, int *order) {
   return k;
 }
 
-/* Value-dominance check. For each asset you hold (>= 5 coins): is there
- * another asset that pays strictly more in >= 90% of rooms? Example from
- * Day 6: Candy pays 1.5x always, Insurance pays 2x or 4x in every melt
- * regime, so with P(melt) > 0.9 the Candy coins earn less than they would in
- * Insurance in 9 rooms out of 10. Returns the number of warnings. */
-static int consistency_check(const Game *g, const int *p, const long *reg_n, long R, int verbose) {
+/* Reallocation check. For each asset you hold (>= 5 coins), move ALL of it
+ * into each other asset and re-score every room. Your coins are part of the
+ * room, so a move that tips a cliff (e.g. pushes Toy over 25%) is counted
+ * with its real effect. Warn when some move does better in >= 90% of rooms
+ * ("better" = a higher score, or the same score with a higher value).
+ * Day 6: with P(melt and Insurance > 15%) = 0.95, moving 53 Candy (1.5x) into
+ * Insurance (2x after a melt) does better in 95% of rooms.
+ * (An earlier version compared multipliers with your coins frozen, so it could
+ * recommend a move that crossed a cliff and cut the payout -- e.g. 30 -> 4.)
+ * Returns the number of warnings. */
+static int consistency_check(const RoomSet *rs, const Game *g, const int *p, int verbose) {
   int warns = 0;
   for (int i = 0; i < g->A; i++) {
     if (p[i] < 5) continue;
     int bj = -1;
-    double bp = 0.0, bge = 0.0;
+    long bup = 0, bdown = 0;
     for (int j = 0; j < g->A; j++) {
       if (j == i) continue;
-      double pg = 0.0, pge = 0.0;
-      for (int m = 0; m < (1 << g->F); m++) {
-        if (!reg_n[m]) continue;
-        const double pm = (double)reg_n[m] / R;
-        if (g->mult[m][j] > g->mult[m][i]) pg += pm;
-        if (g->mult[m][j] >= g->mult[m][i]) pge += pm;
+      int q[MAXA];
+      memcpy(q, p, sizeof(int) * (size_t)g->A);
+      q[j] += q[i];
+      q[i] = 0;
+      long up = 0, down = 0;
+      for (int r = 0; r < rs->R; r++) {
+        int64_t v1, v2;
+        const double s1 = score_in_room(rs, g, r, p, &v1), s2 = score_in_room(rs, g, r, q, &v2);
+        if (s2 > s1 || (s2 == s1 && v2 > v1))
+          up++;
+        else if (s2 < s1 || v2 < v1)
+          down++;
       }
-      if (pg > bp) bp = pg, bge = pge, bj = j;
+      if (up > bup) bup = up, bdown = down, bj = j;
     }
-    if (bj >= 0 && bp >= 0.90) {
+    if (bj >= 0 && 10 * bup >= 9L * rs->R) {
       warns++;
       if (verbose)
-        printf("  WARNING: %d coins in %s, but %s pays more in %.0f%% of rooms and less in "
-               "%.0f%%.\n           Unless that is a deliberate hedge, the model says move them.\n",
-               p[i], g->asset[i], g->asset[bj], 100 * bp, 100 * (1 - bge));
+        printf(
+            "  WARNING: moving your %d %s coins into %s does better in %.0f%% of rooms and worse in %.0f%%\n"
+            "           (cliffs the move itself crosses included). Unless it is a deliberate hedge, move "
+            "them.\n",
+            p[i], g->asset[i], g->asset[bj], 100.0 * bup / rs->R, 100.0 * bdown / rs->R);
     }
   }
-  if (verbose && !warns) printf("  ok: no asset you hold is out-paid by another asset in 90%%+ of rooms\n");
+  if (verbose && !warns)
+    printf("  ok: no move of a whole holding into another asset does better in 90%%+ of rooms\n");
   return warns;
 }
 
@@ -1743,7 +1785,12 @@ static void built_for(const Game *g, const int *p, const double *reg_sum, const 
   free(order);
 }
 
-/* Cliffs whose median share is within 3 points: "close to a coin flip". */
+/* A cliff is a COIN FLIP when it is crossed in 20-80% of rooms. Being near the
+ * threshold is not enough: a crowd that sits at 26% against a 25% cliff in
+ * every room is near it, but the outcome is certain. */
+static int is_coin_flip(double p_crossed) { return p_crossed >= 0.2 && p_crossed <= 0.8; }
+
+/* Report every cliff that is a coin flip, or near its threshold but decided. */
 static void report_coin_flips(const Config *cf, const RoomSet *rs) {
   const Game *g = &cf->g;
   const int R = rs->R;
@@ -1757,15 +1804,16 @@ static void report_coin_flips(const Config *cf, const RoomSet *rs) {
       sh[r] = 100.0 * (double)rs->room[r].full[g->cliff[f].asset] / (double)RT;
       on += (rs->room[r].full_mask >> f) & 1u;
     }
-    const double med = select_kth(sh, R, qindex(R, 0.5)), thr = (double)g->cliff[f].bp / 100.0;
-    if (fabs(med - thr) < 3.0) {
+    const double med = select_kth(sh, R, qindex(R, 0.5)), thr = (double)g->cliff[f].bp / 100.0,
+                 pc = (double)on / R;
+    if (is_coin_flip(pc) || fabs(med - thr) < 3.0) {
       any = 1;
-      printf("  %-10s %-18s median share %5.1f%% vs %g%% (%+.1f pts), P(crossed) = %.2f"
-             "  -> close to a coin flip\n",
-             g->cliff[f].label, cliff_def(g, f, b1, sizeof b1), med, thr, med - thr, (double)on / R);
+      printf("  %-10s %-18s median share %5.1f%% vs %g%% (%+.1f pts), P(crossed) = %.2f  -> %s\n",
+             g->cliff[f].label, cliff_def(g, f, b1, sizeof b1), med, thr, med - thr, pc,
+             is_coin_flip(pc) ? "coin flip" : "near the cliff, but decided");
     }
   }
-  if (!any) printf("  none: every cliff is more than 3 points from its median share\n");
+  if (!any) printf("  none: no cliff is crossed in 20-80%% of rooms or within 3 pts of its median share\n");
   free(sh);
 }
 
@@ -1963,17 +2011,21 @@ static int mode_replay(const Config *cf) {
   }
   if (o->have_best) {
     const int64_t v = value_of(g, o->best, mask);
-    const int ok = v == llround(o->bestvalue * MSCALE), ok2 = v == vmax;
-    fails += !ok + !ok2;
+    const int ok = v == llround(o->bestvalue * MSCALE);
+    fails += !ok;
     printf("  [%s] best plan %s = %.1f coins (published %g, sent by %d players)\n", ok ? "ok" : "FAIL",
            alloc_str(o->best, g->A, b1, sizeof b1), (double)v / MSCALE, o->bestvalue, o->bestcount);
-    printf("  [%s] nothing can beat it in this regime: the most any plan can make is %.1f\n",
-           ok2 ? "ok" : "FAIL", (double)vmax / MSCALE);
+    /* information only: the published best is the best SUBMITTED plan, and an
+     * unsubmitted plan could have paid more */
+    printf("  [info] the most any plan could make in this regime is %.1f%s\n", (double)vmax / MSCALE,
+           v == vmax ? " -- the best plan reached it" : " -- nobody submitted that plan");
   }
   if (o->have_avg) {
     int ok = 1;
     for (int a = 0; a < g->A; a++)
-      if (fabs(o->avg[a] - (double)o->share_bp[a] / 100.0) > 0.5 + o->share_half[a] / 100.0) ok = 0;
+      if (fabs(100.0 * o->avg[a] / g->coins - (double)o->share_bp[a] / 100.0) >
+          50.0 / g->coins + o->share_half[a] / 100.0) /* average in coins -> % of coins */
+        ok = 0;
     fails += !ok;
     printf("  [%s] average allocation ", ok ? "ok" : "FAIL");
     for (int a = 0; a < g->A; a++) printf("%s%g", a ? "/" : "", o->avg[a]);
@@ -2073,10 +2125,15 @@ static int mode_prior(const Config *cf, const Opts *op, const Posterior *post) {
       continue;
     }
     const double thr = (double)g->cliff[best].bp / 100.0;
-    long close = 0;
-    for (int r = 0; r < R; r++) close += fabs(sh[r] - thr) <= 3.0;
+    long close = 0, on = 0;
+    for (int r = 0; r < R; r++) {
+      close += fabs(sh[r] - thr) <= 3.0;
+      on += (rs.room[r].full_mask >> best) & 1u;
+    }
     printf("%-10s %+8.1f %9.3f%s\n", g->cliff[best].label, p50 - thr, (double)close / R,
-           fabs(p50 - thr) < 3.0 ? "   <- close to a coin flip" : "");
+           is_coin_flip((double)on / R) ? "   <- coin flip"
+           : fabs(p50 - thr) < 3.0      ? "   <- near the cliff, but decided"
+                                        : "");
   }
 
   Named ports[MAXPORT];
@@ -2096,13 +2153,32 @@ static int mode_prior(const Config *cf, const Opts *op, const Posterior *post) {
   print_pstat_header();
   for (int i = 0; i < np; i++) print_pstat_row(ports[i].name, ports[i].p, g->A, &ps[i], g->scoring);
 
-  int cols[6], nc = 0;
-  for (int i = 0; i < nreg && nc < 6; i++)
-    if ((double)rc[order[i]] / R >= 0.01) cols[nc++] = order[i];
-  printf("\nExpected score in each regime (regime includes your coins)\n");
+  /* Columns: every regime that occurs in >= 1% of rooms for ANY portfolio. Your
+   * own coins are in the room here, so a portfolio can land in a regime that the
+   * all-crowd forecast above rarely or never shows (e.g. 100 coins on one asset
+   * can push it over its cliff by themselves). */
+  int cols[8], nc = 0;
+  long *maxn = xcalloc((size_t)NM, sizeof(long));
+  for (int i = 0; i < np; i++)
+    for (int m = 0; m < NM; m++)
+      if (rn[(size_t)i * NM + m] > maxn[m]) maxn[m] = rn[(size_t)i * NM + m];
+  for (int m = 0; m < NM; m++) {
+    if (100 * maxn[m] < R || nc == 8) continue;
+    int pos = nc++; /* order: most common in the all-crowd room first */
+    while (pos > 0 &&
+           (rc[cols[pos - 1]] < rc[m] || (rc[cols[pos - 1]] == rc[m] && maxn[cols[pos - 1]] < maxn[m]))) {
+      cols[pos] = cols[pos - 1];
+      pos--;
+    }
+    cols[pos] = m;
+  }
+  free(maxn);
+  printf("\nExpected score in each regime. Here the regime includes the portfolio's OWN coins, so a\n"
+         "regime can matter for a portfolio even if the all-crowd forecast above rarely shows it\n");
   for (int j = 0; j < nc; j++)
-    printf("  R%d = %-34s P = %.3f, pays %s\n", j + 1, regime_str(g, (unsigned)cols[j], b1, sizeof b1),
-           (double)rc[cols[j]] / R, mult_str(g, (unsigned)cols[j], b2, sizeof b2));
+    printf("  R%d = %-34s P(all-crowd room) = %.3f, pays %s\n", j + 1,
+           regime_str(g, (unsigned)cols[j], b1, sizeof b1), (double)rc[cols[j]] / R,
+           mult_str(g, (unsigned)cols[j], b2, sizeof b2));
   printf("  %-16s", "portfolio");
   for (int j = 0; j < nc; j++) printf("   R%d  ", j + 1);
   printf("\n");
@@ -2119,7 +2195,7 @@ static int mode_prior(const Config *cf, const Opts *op, const Posterior *post) {
   }
 
   printf("\nConsistency check for '%s' (%s)\n", ports[0].name, alloc_str(ports[0].p, g->A, b1, sizeof b1));
-  consistency_check(g, ports[0].p, rn, R, 1);
+  consistency_check(&rs, g, ports[0].p, 1);
   built_for(g, ports[0].p, rsum, rn, R, ps[0].mean);
 
   free(sh);
@@ -2539,6 +2615,9 @@ static int mode_calibrate(const Config *cf, const Opts *op) {
     summarise(x, ni, tmp, &mean, &q05, &q50, &q95);
     printf("  %s is the top value in %.0f%% of rooms, shared by %.0f players (median; real %d)\n",
            alloc_str(o->best, A, b2, sizeof b2), 100.0 * top / na, q50, o->bestcount);
+    if (op->abc_regime)
+      printf(
+          "    (not an independent check: requiring the real regime already fixes which asset pays most)\n");
   }
   if (op->save) {
     posterior_save(op->save, cf, W, na, D, op);
@@ -2859,10 +2938,41 @@ static void optimise_core(const Config *cf, const RoomSet *rs, int step, int k, 
   store_top(&run->st, 1, k, run->top_p10);
 }
 
+/* Every portfolio in the store that no other evaluated portfolio beats on
+ * BOTH mean and p10 (on the search rooms): sort by mean, best first, and keep
+ * each one whose p10 beats every portfolio before it. */
+static const Store *FRONT_ST; /* qsort has no context argument in C11 */
+static int front_cmp(const void *x, const void *y) {
+  const long a = *(const long *)x, b = *(const long *)y;
+  return store_better(FRONT_ST, a, b, 0) ? -1 : store_better(FRONT_ST, b, a, 0) ? 1 : 0;
+}
+
+static long store_frontier(const Store *s, long **out) {
+  long *idx = xmalloc(sizeof(long) * (size_t)(s->n + 1)), k = 0;
+  for (long i = 0; i < s->n; i++) idx[i] = i;
+  FRONT_ST = s;
+  qsort(idx, (size_t)s->n, sizeof *idx, front_cmp);
+  double best = -HUGE_VAL;
+  for (long i = 0; i < s->n; i++)
+    if (s->p10[idx[i]] > best) {
+      best = s->p10[idx[i]];
+      idx[k++] = idx[i];
+    }
+  *out = idx;
+  return k;
+}
+
+/* Three independent sets of rooms, so the printed scores are not inflated:
+ *   search rooms     find the candidates (every split is scored on them);
+ *   selection rooms  rank the finalists and pick the winners;
+ *   report rooms     give every number printed for them.
+ * Picking the best of many noisy scores and then quoting that same score
+ * flatters the winner ("winner's curse"); a third, untouched batch does not. */
 typedef struct {
   int p[MAXA];
-  double smean, sp10; /* on the search rooms (optimistic: they were selected on them) */
-  PStat v;            /* on fresh validation rooms                                    */
+  double smean, sp10; /* search rooms    */
+  PStat sel;          /* selection rooms */
+  PStat v;            /* report rooms    */
   double *rsum;
   long *rn;
   int tag; /* 1 your plan, 2 ex-post best */
@@ -2871,25 +2981,33 @@ typedef struct {
 static const Finalist *FIN_SORT; /* qsort has no context argument in C11 */
 static int fin_cmp_mean(const void *x, const void *y) {
   const Finalist *a = &FIN_SORT[*(const int *)x], *b = &FIN_SORT[*(const int *)y];
-  if (a->v.mean != b->v.mean) return a->v.mean < b->v.mean ? 1 : -1;
-  return a->v.p10 < b->v.p10 ? 1 : a->v.p10 > b->v.p10 ? -1 : 0;
+  if (a->sel.mean != b->sel.mean) return a->sel.mean < b->sel.mean ? 1 : -1;
+  return a->sel.p10 < b->sel.p10 ? 1 : a->sel.p10 > b->sel.p10 ? -1 : 0;
 }
 static int fin_cmp_p10(const void *x, const void *y) {
   const Finalist *a = &FIN_SORT[*(const int *)x], *b = &FIN_SORT[*(const int *)y];
-  if (a->v.p10 != b->v.p10) return a->v.p10 < b->v.p10 ? 1 : -1;
-  return a->v.mean < b->v.mean ? 1 : a->v.mean > b->v.mean ? -1 : 0;
+  if (a->sel.p10 != b->sel.p10) return a->sel.p10 < b->sel.p10 ? 1 : -1;
+  return a->sel.mean < b->sel.mean ? 1 : a->sel.mean > b->sel.mean ? -1 : 0;
 }
 
-static void print_finalists(const Game *g, const Finalist *f, const int *ord, int k, int nf) {
+static int fin_add(Finalist *fin, int *nf, int A, const int *p, double smean, double sp10) {
+  for (int j = 0; j < *nf; j++)
+    if (!memcmp(fin[j].p, p, sizeof(int) * (size_t)A)) return j;
+  memcpy(fin[*nf].p, p, sizeof(int) * (size_t)A);
+  fin[*nf].smean = smean;
+  fin[*nf].sp10 = sp10;
+  return (*nf)++;
+}
+
+static void print_finalists(const Game *g, const Finalist *f, const int *ord, int k, int nf, int by_p10) {
   char b[64];
-  printf("  %3s %-15s %7s %7s %5s %6s %6s %6s %7s %6s\n", "#", "allocation", "search", "valid", "se", "p10",
-         "p50", "p90", "top10%", "P>=90");
-  for (int i = 0, shown = 0; i < nf && shown < k; i++) {
+  printf("  %3s %-15s %7s %7s | %6s %5s %6s %6s %6s %7s %6s\n", "#", "allocation", "search", "select", "mean",
+         "se", "p10", "p50", "p90", "top10%", "P>=90");
+  for (int i = 0; i < nf && i < k; i++) {
     const Finalist *x = &f[ord[i]];
-    shown++;
-    printf("  %3d %-15s %7.1f %7.1f %5.2f %6.1f %6.1f %6.1f %7.3f ", shown,
-           alloc_str(x->p, g->A, b, sizeof b), x->smean, x->v.mean, x->v.se, x->v.p10, x->v.p50, x->v.p90,
-           x->v.ptop10);
+    printf("  %3d %-15s %7.1f %7.1f | %6.1f %5.2f %6.1f %6.1f %6.1f %7.3f ", i + 1,
+           alloc_str(x->p, g->A, b, sizeof b), by_p10 ? x->sp10 : x->smean, by_p10 ? x->sel.p10 : x->sel.mean,
+           x->v.mean, x->v.se, x->v.p10, x->v.p50, x->v.p90, x->v.ptop10);
     if (g->scoring == SC_VALUE)
       printf("%6s", "-");
     else
@@ -2901,15 +3019,17 @@ static void print_finalists(const Game *g, const Finalist *f, const int *ord, in
 static int mode_optimise(const Config *cf, const Opts *op, const Posterior *post) {
   const Game *g = &cf->g;
   const Observed *o = &cf->o;
-  const int A = g->A, NM = 1 << g->F;
+  const int A = g->A, NM = 1 << g->F, FMAX = 60;
   const int R = op->rooms > 0 ? op->rooms : 1500, VR = op->val_rooms > 0 ? op->val_rooms : 4000;
   const int step = op->step > 0 ? op->step : 2, K = op->top;
-  char b1[160];
+  char b1[160], b2[160];
   printf("OPTIMISE: search the WHOLE simplex (%d coins over %d assets, %ld integer portfolios)\n", g->coins,
          A, binom_l(g->coins + A - 1, A - 1));
-  printf("score = %s | crowd = %s | %d search rooms shared by every portfolio | %d fresh "
-         "validation rooms\n",
-         SCORING_NAME[g->scoring], post ? "posterior (calibrated)" : "prior", R, VR);
+  printf("score = %s | crowd = %s | three independent sets of rooms:\n", SCORING_NAME[g->scoring],
+         post ? "posterior (calibrated)" : "prior");
+  printf("  %d search rooms find candidates, %d selection rooms pick the winners, %d report rooms give\n"
+         "  every number in the tables (so the winners' scores are not inflated by having been picked)\n",
+         R, VR, VR);
   print_asset_order(g);
   printf("\n");
   const double t0 = wall_seconds();
@@ -2917,83 +3037,87 @@ static int mode_optimise(const Config *cf, const Opts *op, const Posterior *post
   printf("  rooms    %d simulated rooms of %d players  (%.1fs)\n", R, g->n, wall_seconds() - t0);
   OptRun run;
   optimise_core(cf, &rs, step, K, op->centres, &run, 1);
+  long *front;
+  const long nfront = store_frontier(&run.st, &front);
 
-  /* finalists: the top K by mean and by p10, plus your plan and the ex-post best */
-  Finalist *fin = xcalloc((size_t)(2 * K + 2), sizeof(Finalist));
-  int nf = 0;
+  /* finalists: top K by mean, top K by p10, the search-room frontier (thinned
+   * evenly to FMAX if longer), your plan and the ex-post best */
+  Finalist *fin = xcalloc((size_t)(2 * K + FMAX + 2), sizeof(Finalist));
+  int nf = 0, p[MAXA];
   double *scratch = xmalloc(sizeof(double) * (size_t)(R > VR ? R : VR));
-  for (int pass = 0; pass < 2; pass++)
-    for (int i = 0; i < run.k; i++) {
-      const long s = pass ? run.top_p10[i] : run.top_mean[i];
-      int p[MAXA], dup = 0;
+  for (int pass = 0; pass < 3; pass++) {
+    const long cnt = pass < 2 ? run.k : (nfront < FMAX ? nfront : FMAX);
+    for (long i = 0; i < cnt; i++) {
+      const long s = pass == 0   ? run.top_mean[i]
+                     : pass == 1 ? run.top_p10[i]
+                                 : front[nfront <= FMAX ? i : i * (nfront - 1) / (FMAX - 1)];
       alloc_decode(run.st.code[s], A, g->coins, p);
-      for (int j = 0; j < nf; j++) dup |= !memcmp(fin[j].p, p, sizeof(int) * (size_t)A);
-      if (dup) continue;
-      memcpy(fin[nf].p, p, sizeof p);
-      fin[nf].smean = run.st.mean[s];
-      fin[nf].sp10 = run.st.p10[s];
-      nf++;
+      fin_add(fin, &nf, A, p, run.st.mean[s], run.st.p10[s]);
     }
+  }
   long dummy = 0;
   for (int t = 1; t <= 2; t++) {
-    const int *p = t == 1 ? (o->have_my ? o->my : NULL) : (o->have_best ? o->best : NULL);
-    if (!p) continue;
-    int j = 0;
-    while (j < nf && memcmp(fin[j].p, p, sizeof(int) * (size_t)A)) j++;
-    if (j == nf) {
-      memcpy(fin[nf].p, p, sizeof(int) * (size_t)A);
-      const long s = ensure_eval(cf, &rs, &run.st, p, scratch, &dummy);
-      fin[nf].smean = run.st.mean[s];
-      fin[nf].sp10 = run.st.p10[s];
-      nf++;
-    }
-    fin[j].tag = t;
+    const int *q = t == 1 ? (o->have_my ? o->my : NULL) : (o->have_best ? o->best : NULL);
+    if (!q) continue;
+    const long s = ensure_eval(cf, &rs, &run.st, q, scratch, &dummy);
+    fin[fin_add(fin, &nf, A, q, run.st.mean[s], run.st.p10[s])].tag = t;
   }
   double tv = wall_seconds();
-  RoomSet vs = roomset_build(cf, post, VR, g->n, op->seed, STREAM_VALID);
+  RoomSet ss = roomset_build(cf, post, VR, g->n, op->seed, STREAM_VALID);
+  RoomSet vs = roomset_build(cf, post, VR, g->n, op->seed, STREAM_REPORT);
   OMP(omp parallel) {
     double *scr = xmalloc(sizeof(double) * (size_t)VR);
     OMP(omp for schedule(dynamic, 1))
     for (int i = 0; i < nf; i++) {
+      eval_portfolio(&ss, g, g->scoring, fin[i].p, 0, scr, &fin[i].sel, NULL, NULL);
       fin[i].rsum = xcalloc((size_t)NM, sizeof(double));
       fin[i].rn = xcalloc((size_t)NM, sizeof(long));
       eval_portfolio(&vs, g, g->scoring, fin[i].p, 1, scr, &fin[i].v, fin[i].rsum, fin[i].rn);
     }
     free(scr);
   }
-  printf("  validate %d finalists on %d fresh rooms  (%.1fs)\n", nf, VR, wall_seconds() - tv);
+  printf("  rescore  %d finalists on %d selection rooms and %d report rooms  (%.1fs)\n", nf, VR, VR,
+         wall_seconds() - tv);
   printf("  total    %ld portfolios evaluated  (%.1fs)\n\n", run.st.n, wall_seconds() - t0);
 
   int *ord = xmalloc(sizeof(int) * (size_t)nf);
   for (int i = 0; i < nf; i++) ord[i] = i;
   FIN_SORT = fin;
-  printf("Top %d by MEAN score (\"search\" = on the rooms used to pick them, optimistic; "
-         "\"valid\" = fresh rooms)\n",
-         K);
+  printf("Top %d by MEAN score (ranked on the selection rooms; numbers right of | are report rooms)\n", K);
   qsort(ord, (size_t)nf, sizeof *ord, fin_cmp_mean);
-  print_finalists(g, fin, ord, K, nf);
+  print_finalists(g, fin, ord, K, nf, 0);
   const int best_mean = ord[0];
+  if (nf > 1) {
+    double d, se;
+    paired_diff(&vs, g, fin[ord[0]].p, fin[ord[1]].p, &d, &se);
+    printf("  #1 vs #2 on the report rooms: %+.3f points, paired se %.3f%s\n", d, se,
+           fabs(d) < 2 * se ? "  -> not a real difference" : "");
+  }
   printf("\nTop %d by 10th-PERCENTILE score (the bad-day score: 9 rooms in 10 do better)\n", K);
   qsort(ord, (size_t)nf, sizeof *ord, fin_cmp_p10);
-  print_finalists(g, fin, ord, K, nf);
+  print_finalists(g, fin, ord, K, nf, 1);
   const int best_p10 = ord[0];
 
-  printf("\nTrade-off: the Pareto front (no other finalist has both a higher mean and a higher p10)\n");
-  printf("  %-15s %7s %7s\n", "allocation", "mean", "p10");
+  printf("\nTrade-off: %ld evaluated portfolios are on the search-room frontier (none of the others has\n"
+         "both a higher mean and a higher p10); %ld of them were re-scored. The frontier of the finalists:\n",
+         nfront, nfront < FMAX ? nfront : (long)FMAX);
+  printf("  %-15s %15s | %15s\n", "allocation", "selection rooms", "report rooms");
+  printf("  %-15s %7s %7s | %7s %7s\n", "", "mean", "p10", "mean", "p10");
   qsort(ord, (size_t)nf, sizeof *ord, fin_cmp_mean);
-  double best_p10_so_far = -1e300;
+  double best_p10_so_far = -HUGE_VAL;
   for (int i = 0; i < nf; i++) {
     const Finalist *x = &fin[ord[i]];
-    if (x->v.p10 > best_p10_so_far) {
-      best_p10_so_far = x->v.p10;
-      printf("  %-15s %7.1f %7.1f\n", alloc_str(x->p, A, b1, sizeof b1), x->v.mean, x->v.p10);
+    if (x->sel.p10 > best_p10_so_far) {
+      best_p10_so_far = x->sel.p10;
+      printf("  %-15s %7.1f %7.1f | %7.1f %7.1f\n", alloc_str(x->p, A, b1, sizeof b1), x->sel.mean,
+             x->sel.p10, x->v.mean, x->v.p10);
     }
   }
 
   int nref = 0;
   for (int i = 0; i < nf; i++) nref += fin[i].tag != 0;
   if (nref) {
-    printf("\nReference portfolios on the same %d validation rooms\n", VR);
+    printf("\nReference portfolios on the same %d report rooms\n", VR);
     print_pstat_header();
     for (int t = 1; t <= 2; t++)
       for (int i = 0; i < nf; i++)
@@ -3008,18 +3132,25 @@ static int mode_optimise(const Config *cf, const Opts *op, const Posterior *post
            "better (best: %.1f)\n",
            alloc_str(o->my, A, b1, sizeof b1), run.st.mean[s], better, run.st.n,
            run.st.mean[run.top_mean[0]]);
+    for (int w = 0; w < 2; w++) {
+      const Finalist *x = &fin[w ? best_p10 : best_mean];
+      double d, se;
+      paired_diff(&vs, g, x->p, o->my, &d, &se);
+      printf("  best by %-4s %-15s vs your plan: %+.1f points (paired se %.2f, report rooms)\n",
+             w ? "p10" : "mean", alloc_str(x->p, A, b2, sizeof b2), d, se);
+    }
   }
 
   for (int which = 0; which < 2; which++) {
     const Finalist *x = &fin[which ? best_p10 : best_mean];
     if (which && best_p10 == best_mean) break;
-    printf("\nBest by %s: %s  (mean %.1f, p10 %.1f)\n", which ? "p10" : "mean",
+    printf("\nBest by %s: %s  (report rooms: mean %.1f, p10 %.1f)\n", which ? "p10" : "mean",
            alloc_str(x->p, A, b1, sizeof b1), x->v.mean, x->v.p10);
     built_for(g, x->p, x->rsum, x->rn, VR, x->v.mean);
     printf("  consistency:\n");
-    consistency_check(g, x->p, x->rn, VR, 1);
+    consistency_check(&vs, g, x->p, 1);
   }
-  printf("\nCliffs close to a coin flip (validation rooms)\n");
+  printf("\nCliffs that decide the day (report rooms)\n");
   report_coin_flips(cf, &vs);
 
   for (int i = 0; i < nf; i++) {
@@ -3027,10 +3158,12 @@ static int mode_optimise(const Config *cf, const Opts *op, const Posterior *post
     free(fin[i].rn);
   }
   free(fin);
+  free(front);
   free(ord);
   free(scratch);
   store_free(&run.st);
   roomset_free(&rs);
+  roomset_free(&ss);
   roomset_free(&vs);
   return 0;
 }
@@ -3052,22 +3185,35 @@ static int mode_sensitivity(const Config *cf, const Opts *op) {
   const Game *g = &cf->g;
   const int A = g->A;
   const int R = op->rooms > 0 ? op->rooms : 1000, step = op->step > 0 ? op->step : 2;
+  /* group: change that group's mean share; conc: multiply both Dirichlet
+   * concentrations (how much the crowd mix varies from room to room);
+   * conc < 0: no variation at all, every room has the average crowd mix */
   static const struct {
     const char *label, *group;
-    double share;
-  } SC[] = {{"baseline", NULL, 0},         {"all-in  5%", "allin", 0.05}, {"all-in 10%", "allin", 0.10},
-            {"all-in 20%", "allin", 0.20}, {"AI     40%", "ai", 0.40},    {"AI     60%", "ai", 0.60},
-            {"AI     80%", "ai", 0.80}};
+    double share, conc;
+  } SC[] = {
+      {"baseline", NULL, 0, 0},         {"all-in  5%", "allin", 0.05, 0}, {"all-in 10%", "allin", 0.10, 0},
+      {"all-in 20%", "allin", 0.20, 0}, {"AI     40%", "ai", 0.40, 0},    {"AI     60%", "ai", 0.60, 0},
+      {"AI     80%", "ai", 0.80, 0},    {"conc  x1/4", NULL, 0, 0.25},    {"conc  x1/2", NULL, 0, 0.5},
+      {"conc    x2", NULL, 0, 2},       {"conc    x4", NULL, 0, 4},       {"fixed mix", NULL, 0, -1}};
   enum { NS = (int)(sizeof SC / sizeof SC[0]) };
   char b1[64], b2[64], flips[NS][400];
+  unsigned omask = 0;
+  const int have_obs = cf->o.have_share;
+  if (have_obs) omask = observed_mask(cf, NULL);
   for (int s = 0; s < NS; s++) flips[s][0] = 0;
-  printf("SENSITIVITY: re-optimise with a different crowd mix (other groups rescaled to fit)\n");
+  printf("SENSITIVITY: re-optimise under different crowd assumptions\n");
+  printf("  all-in / AI rows: that group's mean share (the other groups rescaled to fit)\n");
+  printf("  conc rows: both Dirichlet concentrations scaled -- same average crowd, more or less\n"
+         "  room-to-room variation. Monte Carlo standard errors only measure noise WITHIN one model;\n"
+         "  these rows show how much the model choice itself moves the answer.\n");
   printf("%d rooms per scenario (the same random streams in every scenario), coarse step %d + refine "
          "+ polish;\nwinners re-scored on %d fresh rooms\n",
          R, step, R);
   print_asset_order(g);
   printf("\n%-11s", "scenario");
   for (int f = 0; f < g->F; f++) printf(" %9.9s", g->cliff[f].label);
+  if (have_obs) printf(" %6s", "real");
   printf("  | %-15s %5s %5s | %-15s %5s %5s\n", "best by mean", "mean", "p10", "best by p10", "p10", "mean");
   const double t0 = wall_seconds();
   for (int s = 0; s < NS; s++) {
@@ -3080,6 +3226,12 @@ static int mode_sensitivity(const Config *cf, const Opts *op) {
         continue;
       }
       set_group_share(&c2->c, SC[s].group, SC[s].share);
+    }
+    if (SC[s].conc > 0) {
+      c2->c.conc_groups *= SC[s].conc;
+      c2->c.conc_within *= SC[s].conc;
+    } else if (SC[s].conc < 0) { /* the same average crowd in every room */
+      c2->c.conc_groups = c2->c.conc_within = 0;
     }
     RoomSet rs = roomset_build(c2, NULL, R, g->n, op->seed, STREAM_SENS);
     OptRun run;
@@ -3098,18 +3250,21 @@ static int mode_sensitivity(const Config *cf, const Opts *op) {
       for (int r = 0; r < R; r++) on += (vs.room[r].full_mask >> f) & 1u;
       printf(" %9.2f", (double)on / R);
     }
+    if (have_obs) {
+      long hit = 0;
+      for (int r = 0; r < R; r++) hit += vs.room[r].full_mask == omask;
+      printf(" %6.3f", (double)hit / R);
+    }
     printf("  | %-15s %5.1f %5.1f | %-15s %5.1f %5.1f\n", alloc_str(pm, A, b1, sizeof b1), sm.mean, sm.p10,
            alloc_str(pp, A, b2, sizeof b2), sp.p10, sp.mean);
-    /* coin-flip cliffs for this scenario */
-    const int64_t RT = (int64_t)g->n * g->coins;
+    /* coin-flip cliffs for this scenario: crossed in 20-80% of rooms */
     size_t k = 0;
-    flips[s][0] = 0;
     for (int f = 0; f < g->F; f++) {
-      for (int r = 0; r < R; r++) scr[r] = 100.0 * (double)vs.room[r].full[g->cliff[f].asset] / (double)RT;
-      const double med = select_kth(scr, R, qindex(R, 0.5)), thr = (double)g->cliff[f].bp / 100.0;
-      if (fabs(med - thr) < 3.0 && k < sizeof flips[s]) {
-        const int w = snprintf(flips[s] + k, sizeof flips[s] - k, "%s%s median %.1f%% vs %g%%", k ? "; " : "",
-                               g->cliff[f].label, med, thr);
+      long on = 0;
+      for (int r = 0; r < R; r++) on += (vs.room[r].full_mask >> f) & 1u;
+      if (is_coin_flip((double)on / R) && k < sizeof flips[s]) {
+        const int w = snprintf(flips[s] + k, sizeof flips[s] - k, "%s%s (P = %.2f)", k ? ", " : "",
+                               g->cliff[f].label, (double)on / R);
         if (w > 0) k += (size_t)w;
       }
     }
@@ -3119,8 +3274,9 @@ static int mode_sensitivity(const Config *cf, const Opts *op) {
     roomset_free(&vs);
     free(c2);
   }
-  printf("(cliff columns: P(crossed) in a room of crowd players)   %.1fs\n", wall_seconds() - t0);
-  printf("\nClose to a coin flip (median share within 3 pts of the cliff)\n");
+  printf("(cliff columns: P(crossed) in a room of crowd players%s)   %.1fs\n",
+         have_obs ? "; real: P(the regime that actually happened)" : "", wall_seconds() - t0);
+  printf("\nCoin flips (cliffs crossed in 20-80%% of rooms)\n");
   for (int s = 0; s < NS; s++) printf("  %-11s %s\n", SC[s].label, flips[s][0] ? flips[s] : "none");
   return 0;
 }
@@ -3356,14 +3512,74 @@ static int run_tests(void) {
     free(rm.tab);
     free(al);
   }
-  /* consistency check catches Day 6's mistake */
+  /* reallocation check, on real rooms (your own coins included) */
   {
-    long rn[16] = {0};
-    rn[(1u << melt) | (1u << ins) | (1u << toy)] = 95;
-    rn[(1u << ins)] = 5;
-    const int my[5] = {53, 0, 42, 0, 5}, ok[5] = {0, 0, 0, 0, 100};
-    CHECK(consistency_check(g, my, rn, 100, 0) >= 1, "warns about 53 Candy when P(melt & ins_crowd) = 0.95");
-    CHECK(consistency_check(g, ok, rn, 100, 0) == 0, "no warning for 100 Insurance");
+    const int n = 470, R = 100;
+    RoomSet rs = {R, n, n - 1, xcalloc((size_t)R, sizeof(Room))};
+    int *al = xcalloc((size_t)n * 5, sizeof(int));
+    for (int r = 0; r < R; r++) { /* 95 rooms melt (+Toy and Insurance crowded), 5 rooms do not */
+      const int nsnow = r < 95 ? 95 : 50;
+      for (int i = 0; i < n; i++) {
+        int *x = al + (size_t)i * 5;
+        memset(x, 0, sizeof(int) * 5);
+        if (i < nsnow)
+          x[3] = 100;
+        else if (i < nsnow + 80)
+          x[4] = 100;
+        else if (i < nsnow + 200)
+          x[2] = 100;
+        else
+          x[0] = 100;
+      }
+      room_finish(&rs.room[r], g, n, al);
+    }
+    const int my[5] = {53, 0, 42, 0, 5}, ins[5] = {0, 0, 0, 0, 100};
+    CHECK(consistency_check(&rs, g, my, 0) >= 1,
+          "warns about 53 Candy when 95%% of rooms melt with Insurance > 15%%");
+    CHECK(consistency_check(&rs, g, ins, 0) == 0, "no warning for 100 Insurance in the same rooms");
+    double d, se;
+    paired_diff(&rs, g, my, my, &d, &se);
+    CHECK(d == 0.0 && se == 0.0, "paired difference of a portfolio with itself is exactly 0");
+    roomset_free(&rs);
+    free(al);
+  }
+  /* ... and it sees cliffs that the move itself crosses */
+  {
+    static const char *TINY = "[game]\nname tiny\ncoins 10\nplayers 2\nscoring value\n"
+                              "asset Gold 3\nasset Rocket 10\nrule Rocket = 0.4 if Rocket > 50\n"
+                              "[crowd]\ngroup g 1\narch a g 1 exact 0/10\n";
+    Config *t = xmalloc(sizeof *t);
+    config_parse(t, TINY, "tiny test game");
+    int al[4] = {0, 10, 0, 10}; /* the other player: 10 Rocket = exactly 50%, not above */
+    Room rm;
+    room_finish(&rm, &t->g, 2, al);
+    RoomSet rs = {1, 2, 1, &rm};
+    const int gold[2] = {10, 0}, rocket[2] = {0, 10};
+    int64_t v1, v2;
+    score_in_room(&rs, &t->g, 0, gold, &v1);
+    score_in_room(&rs, &t->g, 0, rocket, &v2);
+    CHECK(v1 == 30 * MSCALE && v2 == 4 * MSCALE, "moving 10 Gold into Rocket tips Rocket over 50%%: 30 -> 4");
+    CHECK(consistency_check(&rs, &t->g, gold, 0) == 0, "so the check does NOT recommend that move");
+    free(rm.vals);
+    free(rm.tab);
+    free(t->g.mult);
+    free(t);
+  }
+  /* coin flips are decided by the crossing probability, not the distance */
+  CHECK(is_coin_flip(0.54) && is_coin_flip(0.2) && !is_coin_flip(1.0) && !is_coin_flip(0.05),
+        "coin flip = crossed in 20-80%% of rooms (a certain 26%% vs 25%% is not one)");
+  /* the frontier: nothing beats a frontier point on both mean and p10 */
+  {
+    Store st;
+    store_init(&st, 16);
+    const double pts[6][2] = {{72, 5}, {70, 15}, {64, 47}, {62, 56}, {60, 50}, {71, 4}};
+    for (int i = 0; i < 6; i++) store_add(&st, (uint64_t)i, pts[i][0], pts[i][1]);
+    long *fr;
+    const long k = store_frontier(&st, &fr);
+    CHECK(k == 4 && fr[0] == 0 && fr[1] == 1 && fr[2] == 2 && fr[3] == 3,
+          "frontier keeps 72/5, 70/15, 64/47, 62/56 and drops the dominated 71/4 and 60/50");
+    free(fr);
+    store_free(&st);
   }
   /* reproducibility: same seed -> same rooms */
   {
@@ -3405,7 +3621,7 @@ static void usage(void) {
        "  --scoring rank|value|relative\n"
        "  --top K                rows in the top-K tables (default 15)\n"
        "  --centres K            refine around the top K of the coarse pass (default 30)\n"
-       "  --val-rooms R          fresh validation rooms for optimise (default 4000)\n"
+       "  --val-rooms R          selection rooms and report rooms for optimise (default 4000 each)\n"
        "  --abc-draws D          crowd mixes drawn by calibrate (default 400000)\n"
        "  --abc-dupes 0|1        also require no unlisted answer above others_max + 2 (default 0)\n"
        "  --abc-rank 0|1         also require your value to rank within n/20 of your real rank (default 0)\n"

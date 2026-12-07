@@ -109,16 +109,17 @@ Weights are relative *within a group*.
 
 What to look at, in order:
 
-1. **Cliffs close to a coin flip.** If a cliff's median share is within 3 points of its
-   threshold, the day hinges on it, and your view of the crowd matters more than anything else.
-2. **The Pareto front.** Is there a portfolio with a good mean *and* a decent p10, or do you have
-   to choose between a gamble and a hedge?
+1. **Coin-flip cliffs** (crossed in 20–80% of rooms). If there are any, the day hinges on them,
+   and your view of the crowd matters more than anything else.
+2. **The Pareto front.** It lists every non-dominated portfolio, usually a continuous range. Pick
+   the point whose mean / bad-day trade-off suits your position.
+   "#1 vs #2" tells you whether the top of the table is a real difference or noise.
 3. **"Regimes it is built for"** for the portfolio you like. Do you believe those regimes are
    likely?
-4. **Consistency warnings.** Holding coins in an asset that is out-paid in 90%+ of rooms is almost
-   always a mistake.
-5. **Sensitivity.** If the winner changes completely between "AI 40%" and "AI 80%", the answer
-   depends on your crowd guess, so look at the robust (p10) column.
+4. **Consistency warnings.** If moving a whole holding into another asset does better in 90%+ of
+   rooms, that's almost always a mistake.
+5. **Sensitivity.** If the winner changes completely between "AI 40%" and "AI 80%", or between
+   the `conc` rows, the answer depends on your crowd guess, so look at the robust (p10) column.
 
 If a group must be explored that isn't called `ai` or `allin`, `--ai-share` / `--allin-share`
 won't find it. Edit the `group` line instead.
@@ -163,6 +164,10 @@ Then:
 - [ ] `replay` (or `prior` before the reveal) regime table matches the puzzle text
 - [ ] tonight's AI answers pasted as `ai` lines
 - [ ] group shares updated from yesterday's calibration
+- [ ] decision rule written down **before** running (e.g. "the frontier point with p10 ≥ 40 and
+      the best mean")
 - [ ] `optimise` and `sensitivity` run; coin-flip cliffs noted
+- [ ] the `prior` output saved with today's date, to compare after the reveal with a simple
+      baseline (e.g. equal odds on every regime)
 - [ ] the chosen portfolio's "built for" regimes are ones you believe in
 - [ ] no consistency warnings, or you know why you're ignoring them

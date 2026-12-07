@@ -37,8 +37,13 @@ crowdsim unit tests
   ok    others hold 9350 Snow: your 51st Snowcoin melts the room (k = 51)
   ok    50 Snow keeps it frozen, 51 melts it
   ok    rank table == binary search for all 1001 values
-  ok    warns about 53 Candy when P(melt & ins_crowd) = 0.95
-  ok    no warning for 100 Insurance
+  ok    warns about 53 Candy when 95% of rooms melt with Insurance > 15%
+  ok    no warning for 100 Insurance in the same rooms
+  ok    paired difference of a portfolio with itself is exactly 0
+  ok    moving 10 Gold into Rocket tips Rocket over 50%: 30 -> 4
+  ok    so the check does NOT recommend that move
+  ok    coin flip = crossed in 20-80% of rooms (a certain 26% vs 25% is not one)
+  ok    frontier keeps 72/5, 70/15, 64/47, 62/56 and drops the dominated 71/4 and 60/50
   ok    rooms are reproducible from the seed
 
-ALL TESTS PASSED: 41 of 41 checks passed
+ALL TESTS PASSED: 46 of 46 checks passed

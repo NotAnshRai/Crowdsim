@@ -1,90 +1,131 @@
 crowdsim | Day 6 - North Pole Commodity Exchange | built-in Day 6 config | seed 20261206 | 2 threads
 
 OPTIMISE: search the WHOLE simplex (100 coins over 5 assets, 4598126 integer portfolios)
-score = rank | crowd = prior | 1500 search rooms shared by every portfolio | 4000 fresh validation rooms
+score = rank | crowd = prior | three independent sets of rooms:
+  1500 search rooms find candidates, 4000 selection rooms pick the winners, 4000 report rooms give
+  every number in the tables (so the winners' scores are not inflated by having been picked)
 (allocations and multipliers are listed as Candy/Reindeer/Toy/Snowcoins/Insurance)
 
   rooms    1500 simulated rooms of 470 players  (0.1s)
-  coarse   every split in steps of 2 coins: 316251 portfolios, all-in corners included  (5.2s)
+  coarse   every split in steps of 2 coins: 316251 portfolios, all-in corners included  (6.0s)
   refine   step 1, +-1 coins around the top 30 by mean and by p10: 1232 new  (0.0s)
   polish   one-coin hill-climb from the best 5 by mean and by p10: 1 new  (0.0s)
-  validate 32 finalists on 4000 fresh rooms  (0.3s)
-  total    317485 portfolios evaluated  (5.7s)
+  rescore  68 finalists on 4000 selection rooms and 4000 report rooms  (0.7s)
+  total    317485 portfolios evaluated  (7.0s)
 
-Top 15 by MEAN score ("search" = on the rooms used to pick them, optimistic; "valid" = fresh rooms)
-    # allocation       search   valid    se    p10    p50    p90  top10%  P>=90
-    1 0/0/67/33/0        70.1    72.1  0.52    4.7   85.2   96.4   0.246  0.245
-    2 0/0/68/32/0        69.9    72.0  0.51    4.7   84.8   96.4   0.236  0.236
-    3 1/0/67/32/0        69.9    72.0  0.51    4.9   84.9   96.4   0.236  0.235
-    4 2/0/66/32/0        69.9    72.0  0.51    4.9   84.9   96.3   0.236  0.235
-    5 0/1/67/32/0        69.8    71.9  0.51    4.8   84.6   96.4   0.234  0.234
-    6 1/1/66/32/0        69.8    71.9  0.51    4.9   84.6   96.2   0.234  0.234
-    7 0/0/67/32/1        69.8    71.9  0.51    4.9   84.5   96.3   0.234  0.234
-    8 1/0/66/32/1        69.8    71.9  0.51    4.9   84.6   96.2   0.234  0.234
-    9 0/0/69/31/0        69.8    71.8  0.51    4.8   84.2   96.4   0.240  0.240
-   10 1/0/68/31/0        69.8    71.8  0.51    4.9   84.2   96.2   0.236  0.236
-   11 0/1/66/32/1        69.7    71.8  0.51    4.9   84.4   96.2   0.232  0.232
-   12 3/0/66/31/0        69.8    71.8  0.51    5.0   84.3   96.2   0.232  0.232
-   13 2/0/67/31/0        69.8    71.8  0.51    4.9   84.2   96.2   0.233  0.232
-   14 1/0/65/32/2        69.8    71.8  0.51    5.1   84.4   96.2   0.232  0.232
-   15 4/0/65/31/0        69.8    71.8  0.51    5.1   84.4   96.2   0.232  0.232
+Top 15 by MEAN score (ranked on the selection rooms; numbers right of | are report rooms)
+    # allocation       search  select |   mean    se    p10    p50    p90  top10%  P>=90
+    1 0/0/67/33/0        70.1    72.1 |   72.5  0.51    4.9   85.2   96.4   0.247  0.246
+    2 0/0/68/32/0        69.9    72.0 |   72.4  0.51    5.0   84.8   96.4   0.233  0.233
+    3 1/0/67/32/0        69.9    72.0 |   72.4  0.51    5.1   84.8   96.3   0.235  0.235
+    4 2/0/66/32/0        69.9    72.0 |   72.4  0.51    5.1   84.8   96.2   0.237  0.236
+    5 0/1/67/32/0        69.8    71.9 |   72.3  0.51    5.1   84.6   96.2   0.233  0.233
+    6 1/1/66/32/0        69.8    71.9 |   72.3  0.51    5.1   84.6   96.2   0.233  0.233
+    7 0/0/67/32/1        69.8    71.9 |   72.3  0.51    5.1   84.5   96.2   0.232  0.231
+    8 1/0/66/32/1        69.8    71.9 |   72.3  0.51    5.1   84.6   96.2   0.232  0.232
+    9 0/0/69/31/0        69.8    71.8 |   72.3  0.51    5.1   84.2   96.2   0.231  0.231
+   10 1/0/68/31/0        69.8    71.8 |   72.2  0.50    5.1   84.2   96.2   0.229  0.229
+   11 0/1/66/32/1        69.7    71.8 |   72.2  0.51    5.1   84.4   96.2   0.231  0.231
+   12 3/0/66/31/0        69.8    71.8 |   72.2  0.50    5.1   84.3   96.2   0.229  0.228
+   13 2/0/67/31/0        69.8    71.8 |   72.2  0.50    5.1   84.3   96.2   0.228  0.228
+   14 1/0/65/32/2        69.8    71.8 |   72.2  0.50    5.2   84.4   96.2   0.230  0.229
+   15 4/0/65/31/0        69.8    71.8 |   72.2  0.50    5.3   84.4   96.2   0.230  0.230
+  #1 vs #2 on the report rooms: +0.132 points, paired se 0.015
 
 Top 15 by 10th-PERCENTILE score (the bad-day score: 9 rooms in 10 do better)
-    # allocation       search   valid    se    p10    p50    p90  top10%  P>=90
-    1 62/0/26/11/1       62.1    62.1  0.07   56.3   62.2   67.8   0.000  0.000
-    2 63/0/26/11/0       61.9    62.0  0.07   55.9   62.2   67.7   0.000  0.000
-    3 59/0/26/12/3       61.6    61.6  0.07   55.7   61.7   67.3   0.000  0.000
-    4 58/0/26/12/4       61.5    61.5  0.07   55.7   61.5   67.4   0.000  0.000
-    5 64/0/25/11/0       61.5    61.4  0.07   55.7   61.5   67.2   0.000  0.000
-    6 63/0/25/11/1       61.1    61.0  0.07   55.4   61.1   66.5   0.000  0.000
-    7 61/0/26/11/2       61.6    61.6  0.08   55.3   61.6   67.9   0.000  0.000
-    8 61/1/26/11/1       61.2    61.3  0.07   55.3   61.3   67.0   0.000  0.000
-    9 55/0/26/13/6       61.2    61.2  0.07   55.3   61.3   67.0   0.000  0.000
-   10 60/0/25/12/3       61.0    60.9  0.07   55.3   61.0   66.5   0.000  0.000
-   11 61/0/25/12/2       61.2    61.2  0.08   55.2   61.4   67.3   0.000  0.000
-   12 62/0/27/11/0       62.7    62.8  0.09   55.1   63.2   69.5   0.000  0.000
-   13 62/0/25/11/2       60.8    60.7  0.07   55.1   60.7   66.2   0.000  0.000
-   14 59/0/25/12/4       60.8    60.6  0.07   55.1   60.7   66.1   0.000  0.000
-   15 60/0/26/12/2       61.5    61.6  0.08   55.0   61.8   67.7   0.000  0.000
+    # allocation       search  select |   mean    se    p10    p50    p90  top10%  P>=90
+    1 62/0/26/11/1       56.1    56.3 |   62.2  0.07   56.1   62.2   68.1   0.000  0.000
+    2 63/0/26/11/0       55.7    55.9 |   62.0  0.08   55.5   62.0   68.1   0.000  0.000
+    3 59/0/26/12/3       55.5    55.7 |   61.6  0.08   55.3   61.6   67.7   0.000  0.000
+    4 58/0/26/12/4       55.3    55.7 |   61.6  0.08   55.5   61.5   67.8   0.000  0.000
+    5 64/0/25/11/0       55.5    55.7 |   61.4  0.07   55.3   61.5   67.3   0.000  0.000
+    6 63/0/25/11/1       55.5    55.4 |   61.0  0.07   55.2   61.2   66.7   0.000  0.000
+    7 61/0/26/11/2       55.0    55.3 |   61.6  0.08   55.2   61.6   68.2   0.000  0.000
+    8 61/1/26/11/1       55.1    55.3 |   61.3  0.08   55.1   61.3   67.3   0.000  0.000
+    9 55/0/26/13/6       55.1    55.3 |   61.3  0.08   55.1   61.3   67.3   0.000  0.000
+   10 60/0/25/12/3       55.3    55.3 |   60.9  0.07   55.0   61.0   66.7   0.000  0.000
+   11 61/0/25/12/2       55.0    55.2 |   61.2  0.08   54.8   61.3   67.4   0.000  0.000
+   12 62/0/27/11/0       54.9    55.1 |   62.8  0.09   55.1   63.2   69.7   0.000  0.000
+   13 62/0/25/11/2       55.1    55.1 |   60.7  0.07   54.7   60.8   66.5   0.000  0.000
+   14 59/0/25/12/4       55.1    55.1 |   60.7  0.07   54.8   60.8   66.5   0.000  0.000
+   15 60/0/26/12/2       55.0    55.0 |   61.6  0.08   54.8   61.8   67.8   0.000  0.000
 
-Trade-off: the Pareto front (no other finalist has both a higher mean and a higher p10)
-  allocation         mean     p10
-  0/0/67/33/0        72.1     4.7
-  1/0/67/32/0        72.0     4.9
-  3/0/66/31/0        71.8     5.0
-  1/0/65/32/2        71.8     5.1
-  62/0/27/11/0       62.8    55.1
-  62/0/26/11/1       62.1    56.3
+Trade-off: 42 evaluated portfolios are on the search-room frontier (none of the others has
+both a higher mean and a higher p10); 42 of them were re-scored. The frontier of the finalists:
+  allocation      selection rooms |    report rooms
+                     mean     p10 |    mean     p10
+  0/0/67/33/0        72.1     4.7 |    72.5     4.9
+  1/0/67/32/0        72.0     4.9 |    72.4     5.1
+  3/0/66/31/0        71.8     5.0 |    72.2     5.1
+  1/0/65/32/2        71.8     5.1 |    72.2     5.2
+  3/0/64/31/2        71.6     5.3 |    72.0     5.5
+  5/0/63/30/2        71.4     5.7 |    71.7     5.7
+  10/0/62/28/0       71.1     6.0 |    71.5     6.0
+  15/0/56/29/0       70.7     9.8 |    70.8     9.7
+  16/0/55/29/0       70.6    10.0 |    70.7     9.9
+  17/0/55/28/0       70.5    10.2 |    70.7    10.2
+  18/0/54/28/0       70.4    10.4 |    70.6    10.3
+  20/0/52/28/0       70.1    11.0 |    70.3    10.8
+  22/0/52/26/0       70.1    11.7 |    70.3    11.4
+  20/0/52/26/2       69.9    11.9 |    70.2    11.7
+  28/0/48/24/0       69.8    15.4 |    70.0    14.9
+  30/0/46/24/0       69.5    16.0 |    69.6    15.6
+  28/0/46/24/2       69.1    16.4 |    69.2    15.9
+  32/0/44/24/0       68.8    16.8 |    68.8    16.2
+  32/0/46/22/0       68.6    17.1 |    68.7    16.6
+  34/0/44/22/0       68.4    17.8 |    68.5    17.2
+  36/0/42/22/0       68.1    18.3 |    68.1    17.7
+  36/0/44/20/0       68.0    18.6 |    68.1    18.0
+  38/0/42/20/0       67.5    19.1 |    67.6    18.7
+  36/0/42/20/2       67.2    19.3 |    67.3    19.0
+  40/0/40/20/0       67.1    19.6 |    67.1    19.3
+  38/0/40/20/2       66.9    19.9 |    66.9    19.6
+  40/0/42/18/0       66.8    20.0 |    67.0    19.6
+  42/0/40/18/0       66.5    20.6 |    66.7    20.5
+  44/0/38/18/0       66.2    21.5 |    66.3    21.3
+  46/0/36/18/0       65.8    22.6 |    65.8    22.3
+  46/0/38/16/0       65.6    23.2 |    65.7    22.9
+  48/0/36/16/0       65.3    24.6 |    65.4    24.4
+  50/0/34/16/0       64.9    27.0 |    64.9    26.8
+  48/0/34/16/2       64.6    28.5 |    64.6    28.5
+  52/0/32/16/0       64.4    29.6 |    64.4    29.5
+  58/0/30/12/0       64.0    47.2 |    64.1    47.9
+  60/0/28/12/0       63.3    50.9 |    63.3    51.3
+  61/0/28/11/0       63.0    53.2 |    63.1    53.2
+  62/0/27/11/0       62.8    55.1 |    62.8    55.1
+  62/0/26/11/1       62.1    56.3 |    62.2    56.1
 
-Reference portfolios on the same 4000 validation rooms
+Reference portfolios on the same 4000 report rooms
   portfolio        allocation        mean    se    p10    p50    p90  top10%  P>=90
-  your plan        53/0/42/0/5       57.7  0.43   23.3   62.8   90.6   0.146  0.126
-  ex-post best     0/0/0/0/100       46.6  0.68    0.7   74.5   98.6   0.178  0.173
+  your plan        53/0/42/0/5       58.5  0.43   23.0   64.2   90.8   0.153  0.132
+  ex-post best     0/0/0/0/100       47.7  0.67    0.9   75.3   98.6   0.175  0.167
 
 Your plan 53/0/42/0/5: mean 57.2 on the search rooms; 24722 of the 317485 portfolios evaluated do better (best: 70.1)
+  best by mean 0/0/67/33/0     vs your plan: +14.0 points (paired se 0.73, report rooms)
+  best by p10  62/0/26/11/1    vs your plan: +3.6 points (paired se 0.42, report rooms)
 
-Best by mean: 0/0/67/33/0  (mean 72.1, p10 4.7)
+Best by mean: 0/0/67/33/0  (report rooms: mean 72.5, p10 4.9)
   regime (with your coins in the room)      P    value  E[score]
-  melt+ins_crowd                      0.355    201.0      82.8   built for  [pays 1.5/1/3/0/2]
-  toy_crowd+ins_crowd                 0.244    198.5      86.7   built for  [pays 1.5/1/0.5/5/0]
-  ins_crowd                           0.213    366.0      96.1   built for  [pays 1.5/1/3/5/0]
-  melt+toy_crowd+ins_crowd            0.186     33.5       4.9   weak       [pays 1.5/1/0.5/0/2]
-  -> built for regimes with total probability 0.81
+  melt+ins_crowd                      0.376    201.0      82.9   built for  [pays 1.5/1/3/0/2]
+  toy_crowd+ins_crowd                 0.240    198.5      86.9   built for  [pays 1.5/1/0.5/5/0]
+  ins_crowd                           0.204    366.0      96.2   built for  [pays 1.5/1/3/5/0]
+  melt+toy_crowd+ins_crowd            0.180     33.5       5.0   weak       [pays 1.5/1/0.5/0/2]
+  -> built for regimes with total probability 0.82
   consistency:
-  ok: no asset you hold is out-paid by another asset in 90%+ of rooms
+  ok: no move of a whole holding into another asset does better in 90%+ of rooms
 
-Best by p10: 62/0/26/11/1  (mean 62.1, p10 56.3)
+Best by p10: 62/0/26/11/1  (report rooms: mean 62.2, p10 56.1)
   regime (with your coins in the room)      P    value  E[score]
-  melt+ins_crowd                      0.357    173.0      63.7   built for  [pays 1.5/1/3/0/2]
-  toy_crowd+ins_crowd                 0.243    161.0      61.0   weak       [pays 1.5/1/0.5/5/0]
-  ins_crowd                           0.225    226.0      63.4   built for  [pays 1.5/1/3/5/0]
-  melt+toy_crowd+ins_crowd            0.175    108.0      59.0   weak       [pays 1.5/1/0.5/0/2]
-  -> built for regimes with total probability 0.58
+  melt+ins_crowd                      0.379    173.0      63.6   built for  [pays 1.5/1/3/0/2]
+  toy_crowd+ins_crowd                 0.237    161.0      61.0   weak       [pays 1.5/1/0.5/5/0]
+  ins_crowd                           0.215    226.0      63.4   built for  [pays 1.5/1/3/5/0]
+  melt+toy_crowd+ins_crowd            0.170    108.0      59.1   weak       [pays 1.5/1/0.5/0/2]
+  -> built for regimes with total probability 0.59
   consistency:
-  ok: no asset you hold is out-paid by another asset in 90%+ of rooms
+  ok: no move of a whole holding into another asset does better in 90%+ of rooms
 
-Cliffs close to a coin flip (validation rooms)
-  melt       Snowcoins > 20%    median share  20.2% vs 20% (+0.2 pts), P(crossed) = 0.54  -> close to a coin flip
-  toy_crowd  Toy > 25%          median share  24.5% vs 25% (-0.5 pts), P(crossed) = 0.42  -> close to a coin flip
+Cliffs that decide the day (report rooms)
+  melt       Snowcoins > 20%    median share  20.3% vs 20% (+0.3 pts), P(crossed) = 0.55  -> coin flip
+  toy_crowd  Toy > 25%          median share  24.4% vs 25% (-0.6 pts), P(crossed) = 0.41  -> coin flip
 
-[done in 5.7s]
+[done in 7.0s]

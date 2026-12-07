@@ -78,7 +78,7 @@ choice gives two properties:
   this.
 
 The stream ids (`STREAM_PRIOR`, `STREAM_SEARCH`, `STREAM_VALID`, …) keep different purposes
-independent. The validation rooms in `optimise` are genuinely fresh, not a re-run of the search
+independent. The selection and report rooms in `optimise` are genuinely fresh, not a re-run of the search
 rooms.
 
 **Samplers:**
@@ -262,14 +262,25 @@ relative  worst → 0, median → 50, best → 100, linear in between (median in
 - **`observed_mask`** turns the published shares into a regime, and is careful about rounding.
   "20.6%" means 20.55–20.65%, so a cliff is only certain if that whole interval is on one side. A
   published "20.0%" is flagged as too close to call.
-- **`consistency_check`** flags held coins that are out-paid elsewhere. For each asset you hold
-  (≥ 5 coins), it finds another asset that pays strictly more in ≥ 90% of the rooms. This is the
-  Day 6 lesson made automatic: Candy pays 1.5x, while Insurance pays 2x or 4x in *every* melt
-  regime. With P(melt and Insurance > 15%) = 0.95, Candy coins are worse than Insurance coins in
-  95% of rooms, and the check says so (a unit test pins this case).
+- **`consistency_check`** flags holdings you should probably move. For each asset you hold (≥ 5
+  coins), it moves *all* of them into each other asset and re-scores every room
+  (`score_in_room`). It warns if some move does better in ≥ 90% of rooms, where "better" means a
+  higher score, or the same score with a higher value. Because your coins are part of the room, a
+  move that tips a cliff counts with its real effect. This is the Day 6 lesson made automatic: with
+  P(melt and Insurance > 15%) = 0.95, moving 53 Candy into Insurance does better in 95% of rooms,
+  and the check says so. *History:* the first version compared multipliers with your coins frozen,
+  so in a two-asset test it recommended a move that crossed a cliff and cut the payout from 30 to
+  4. Both cases are unit tests now.
+- **`paired_diff`** gives the mean score difference between two portfolios over the same rooms,
+  with its paired standard error. Shared rooms make most of the noise cancel, so "is #1 really
+  better than #2?" has an answer (Day 6: +0.13 ± 0.015).
 - **`built_for`** lists the regimes in which a portfolio scores above its own average, with their
   total probability. In other words: what this portfolio is betting on.
-- **`report_coin_flips`** flags any cliff whose median share is within 3 points of the threshold.
+- **`report_coin_flips`** / **`is_coin_flip`**: a cliff is a *coin flip* when it is crossed in
+  20–80% of rooms. A cliff whose median share is near the threshold but whose outcome is
+  (nearly) certain, such as a crowd that sits at 26% against 25% in every room, is reported as
+  "near the cliff, but decided". The first version judged by distance alone and could call a
+  certainty a coin flip.
 - **`rank_ties`** inverts a published rank and score. With competition ranking
   (rank = 1 + players above you), it tries every possible tie count t and keeps the ones that
   reproduce the score after rounding. For 190th of 470 at 59.5, only t = 2 works.
@@ -280,9 +291,11 @@ relative  worst → 0, median → 50, best → 100, linear in between (median in
 
 `mode_replay` contains no simulation, just arithmetic. It decides the regime from the published
 shares, prints the multipliers, values a list of plans (yours, the best, the common answers, every
-AI answer) and runs the checks: your value matches, the best value matches, nothing could beat the
-best in that regime, and the average allocation matches the shares. It exits non-zero if any check
-fails, so CI can run it.
+AI answer) and runs the checks: your value matches, the best value matches, and the average
+allocation (in coins, converted to % of the coin total) matches the shares. "The most any plan
+could make in this regime" is printed as *information*, not a check: the published best is the
+best *submitted* plan, and an unsubmitted one could pay more. It exits non-zero if any check fails,
+so CI can run it.
 
 ### prior
 
@@ -294,6 +307,12 @@ fails, so CI can run it.
 - each asset's share distribution (mean, p5, p50, p95) and its distance from the nearest cliff;
 - for each portfolio: mean, p10/p50/p90, P(top 10%), P(score ≥ 90), and the expected score in
   each regime.
+
+There are two kinds of regime in that output. The forecast tables use the **all-crowd room** (a crowd
+player in your seat). The per-portfolio table uses the regime **with that portfolio's own coins**,
+which can differ: 100 coins on one asset can push it over a cliff by themselves. So the
+per-portfolio table has a column for every regime that occurs in ≥ 1% of rooms for *any*
+portfolio, not only the common all-crowd ones.
 
 ### calibrate: rejection ABC
 
@@ -341,27 +360,44 @@ an earlier answer.
    the top 30 by p10 (`box_rec`).
 3. **Polish.** A one-coin hill-climb (`polish`): move one coin from asset i to asset j, take the
    best improving move, repeat. It runs from the top 5 by each objective.
-4. **Validate.** The top-k by each objective, plus your plan and the ex-post best, are re-scored
-   on **fresh, independent rooms**. The best of 317,000 noisy estimates is biased upward (the
-   winner's curse), so the "search" and "valid" columns are both printed.
+4. **Frontier.** `store_frontier` finds every evaluated portfolio that no other evaluated
+   portfolio beats on both mean and p10. On Day 6 there are 42, spread continuously from
+   `0/0/67/33/0` to `62/0/26/11/1`.
+5. **Select, then report.** The finalists are the top-k by each objective, the frontier (thinned
+   to at most 60), your plan and the ex-post best. They are scored on two more independent sets
+   of rooms. The **selection** rooms rank them and pick the winners; the **report** rooms give
+   every number printed. The best of 317,000 noisy estimates is biased upward (the winner's
+   curse). If the rooms that picked the winner also reported its score, part of that bias would
+   remain, and a third, untouched batch removes it. `paired_diff` then says whether #1 really beats
+   #2, and how far the winners are from your plan.
 
 Every evaluated portfolio goes into `Store`, an open-addressing hash table keyed by the
 allocation's integer code (`alloc_code`). That way nothing is evaluated twice, and "your plan is
 beaten by 24,722 of 317,485 evaluated portfolios" is a simple count.
 
-The **Pareto front** is the set of finalists that no other finalist beats on both mean and p10.
-After the tables, the winner gets `built_for` and `consistency_check`.
+The printed **Pareto front** is the frontier of the finalists, with selection-room and report-room
+numbers side by side. After the tables, each winner gets `built_for` and `consistency_check`.
+*History:* the first version built the frontier from the top-15 shortlists alone, which hid most of
+it, and quoted the winners' scores from the same rooms that picked them.
 
 ### sensitivity
 
-`mode_sensitivity` re-runs the optimiser 7 times: baseline, all-in share 5/10/20%, and AI share
-40/60/80%. Every scenario uses the **same random streams**, so the scenarios differ only by the
-crowd mix, not by luck. Each scenario's winners are re-scored on fresh rooms, and the cliffs within
-3 points of their median share are listed.
+`mode_sensitivity` re-runs the optimiser under 12 crowd assumptions:
+- the baseline;
+- all-in share 5/10/20%;
+- AI share 40/60/80%;
+- both Dirichlet concentrations ×¼, ×½, ×2 and ×4 (the same average crowd, more or less
+  room-to-room variation);
+- a fixed mix (every room gets the average crowd).
+
+Every scenario uses the **same random streams**, so the scenarios differ only by the crowd model,
+not by luck. Each scenario's winners are re-scored on fresh rooms. The table includes P(the regime
+that actually happened) when `[observed]` is present, and lists the coin-flip cliffs (crossed in
+20–80% of rooms).
 
 ## 10. Tests
 
-`run_tests` holds 41 named checks, each printed as `ok` or `FAIL (line N)`. Most of them pin down
+`run_tests` holds 46 named checks, each printed as `ok` or `FAIL (line N)`. Most of them pin down
 a promise this document makes, for example: 20.0% doesn't melt, ties count half, your 51st
 Snowcoin melts a room at 9,350, and the table equals the binary search. When you change the code,
 `make test` tells you which promise you broke.
@@ -384,5 +420,9 @@ Snowcoin melts a room at 9,350, and the table equals the binary search. When you
   and enforcing it makes acceptance about 130 times rarer (5 mixes accepted out of 400,000 draws instead of 639). It is reported as a predictive check
   and available as `--abc-dupes 1`. It's one of the clearest signs of where the model should
   improve.
+- **Model uncertainty over simulation noise.** Monte Carlo standard errors only measure noise
+  *within* one crowd model. The sensitivity mode therefore also scales the Dirichlet concentrations
+  and tries a fixed crowd, which moves P(the real Day 6 outcome) from 0.13 to 0.20. Its Monte Carlo
+  error is ±0.006.
 - **One file.** This was a requirement of the brief. The numbered sections and "use only what's
   above you" ordering are what keep it readable.
