@@ -1,0 +1,12 @@
+# build outputs
+crowdsim
+crowdsim1
+crowdsim_omp
+crowdsim_st
+*.o
+*.dSYM/
+
+# scratch files from CI / local experiments
+multi.txt
+single.txt
+*.tmp

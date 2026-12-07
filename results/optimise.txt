@@ -1,0 +1,90 @@
+crowdsim | Day 6 - North Pole Commodity Exchange | built-in Day 6 config | seed 20261206 | 2 threads
+
+OPTIMISE: search the WHOLE simplex (100 coins over 5 assets, 4598126 integer portfolios)
+score = rank | crowd = prior | 1500 search rooms shared by every portfolio | 4000 fresh validation rooms
+(allocations and multipliers are listed as Candy/Reindeer/Toy/Snowcoins/Insurance)
+
+  rooms    1500 simulated rooms of 470 players  (0.1s)
+  coarse   every split in steps of 2 coins: 316251 portfolios, all-in corners included  (5.2s)
+  refine   step 1, +-1 coins around the top 30 by mean and by p10: 1232 new  (0.0s)
+  polish   one-coin hill-climb from the best 5 by mean and by p10: 1 new  (0.0s)
+  validate 32 finalists on 4000 fresh rooms  (0.3s)
+  total    317485 portfolios evaluated  (5.7s)
+
+Top 15 by MEAN score ("search" = on the rooms used to pick them, optimistic; "valid" = fresh rooms)
+    # allocation       search   valid    se    p10    p50    p90  top10%  P>=90
+    1 0/0/67/33/0        70.1    72.1  0.52    4.7   85.2   96.4   0.246  0.245
+    2 0/0/68/32/0        69.9    72.0  0.51    4.7   84.8   96.4   0.236  0.236
+    3 1/0/67/32/0        69.9    72.0  0.51    4.9   84.9   96.4   0.236  0.235
+    4 2/0/66/32/0        69.9    72.0  0.51    4.9   84.9   96.3   0.236  0.235
+    5 0/1/67/32/0        69.8    71.9  0.51    4.8   84.6   96.4   0.234  0.234
+    6 1/1/66/32/0        69.8    71.9  0.51    4.9   84.6   96.2   0.234  0.234
+    7 0/0/67/32/1        69.8    71.9  0.51    4.9   84.5   96.3   0.234  0.234
+    8 1/0/66/32/1        69.8    71.9  0.51    4.9   84.6   96.2   0.234  0.234
+    9 0/0/69/31/0        69.8    71.8  0.51    4.8   84.2   96.4   0.240  0.240
+   10 1/0/68/31/0        69.8    71.8  0.51    4.9   84.2   96.2   0.236  0.236
+   11 0/1/66/32/1        69.7    71.8  0.51    4.9   84.4   96.2   0.232  0.232
+   12 3/0/66/31/0        69.8    71.8  0.51    5.0   84.3   96.2   0.232  0.232
+   13 2/0/67/31/0        69.8    71.8  0.51    4.9   84.2   96.2   0.233  0.232
+   14 1/0/65/32/2        69.8    71.8  0.51    5.1   84.4   96.2   0.232  0.232
+   15 4/0/65/31/0        69.8    71.8  0.51    5.1   84.4   96.2   0.232  0.232
+
+Top 15 by 10th-PERCENTILE score (the bad-day score: 9 rooms in 10 do better)
+    # allocation       search   valid    se    p10    p50    p90  top10%  P>=90
+    1 62/0/26/11/1       62.1    62.1  0.07   56.3   62.2   67.8   0.000  0.000
+    2 63/0/26/11/0       61.9    62.0  0.07   55.9   62.2   67.7   0.000  0.000
+    3 59/0/26/12/3       61.6    61.6  0.07   55.7   61.7   67.3   0.000  0.000
+    4 58/0/26/12/4       61.5    61.5  0.07   55.7   61.5   67.4   0.000  0.000
+    5 64/0/25/11/0       61.5    61.4  0.07   55.7   61.5   67.2   0.000  0.000
+    6 63/0/25/11/1       61.1    61.0  0.07   55.4   61.1   66.5   0.000  0.000
+    7 61/0/26/11/2       61.6    61.6  0.08   55.3   61.6   67.9   0.000  0.000
+    8 61/1/26/11/1       61.2    61.3  0.07   55.3   61.3   67.0   0.000  0.000
+    9 55/0/26/13/6       61.2    61.2  0.07   55.3   61.3   67.0   0.000  0.000
+   10 60/0/25/12/3       61.0    60.9  0.07   55.3   61.0   66.5   0.000  0.000
+   11 61/0/25/12/2       61.2    61.2  0.08   55.2   61.4   67.3   0.000  0.000
+   12 62/0/27/11/0       62.7    62.8  0.09   55.1   63.2   69.5   0.000  0.000
+   13 62/0/25/11/2       60.8    60.7  0.07   55.1   60.7   66.2   0.000  0.000
+   14 59/0/25/12/4       60.8    60.6  0.07   55.1   60.7   66.1   0.000  0.000
+   15 60/0/26/12/2       61.5    61.6  0.08   55.0   61.8   67.7   0.000  0.000
+
+Trade-off: the Pareto front (no other finalist has both a higher mean and a higher p10)
+  allocation         mean     p10
+  0/0/67/33/0        72.1     4.7
+  1/0/67/32/0        72.0     4.9
+  3/0/66/31/0        71.8     5.0
+  1/0/65/32/2        71.8     5.1
+  62/0/27/11/0       62.8    55.1
+  62/0/26/11/1       62.1    56.3
+
+Reference portfolios on the same 4000 validation rooms
+  portfolio        allocation        mean    se    p10    p50    p90  top10%  P>=90
+  your plan        53/0/42/0/5       57.7  0.43   23.3   62.8   90.6   0.146  0.126
+  ex-post best     0/0/0/0/100       46.6  0.68    0.7   74.5   98.6   0.178  0.173
+
+Your plan 53/0/42/0/5: mean 57.2 on the search rooms; 24722 of the 317485 portfolios evaluated do better (best: 70.1)
+
+Best by mean: 0/0/67/33/0  (mean 72.1, p10 4.7)
+  regime (with your coins in the room)      P    value  E[score]
+  melt+ins_crowd                      0.355    201.0      82.8   built for  [pays 1.5/1/3/0/2]
+  toy_crowd+ins_crowd                 0.244    198.5      86.7   built for  [pays 1.5/1/0.5/5/0]
+  ins_crowd                           0.213    366.0      96.1   built for  [pays 1.5/1/3/5/0]
+  melt+toy_crowd+ins_crowd            0.186     33.5       4.9   weak       [pays 1.5/1/0.5/0/2]
+  -> built for regimes with total probability 0.81
+  consistency:
+  ok: no asset you hold is out-paid by another asset in 90%+ of rooms
+
+Best by p10: 62/0/26/11/1  (mean 62.1, p10 56.3)
+  regime (with your coins in the room)      P    value  E[score]
+  melt+ins_crowd                      0.357    173.0      63.7   built for  [pays 1.5/1/3/0/2]
+  toy_crowd+ins_crowd                 0.243    161.0      61.0   weak       [pays 1.5/1/0.5/5/0]
+  ins_crowd                           0.225    226.0      63.4   built for  [pays 1.5/1/3/5/0]
+  melt+toy_crowd+ins_crowd            0.175    108.0      59.0   weak       [pays 1.5/1/0.5/0/2]
+  -> built for regimes with total probability 0.58
+  consistency:
+  ok: no asset you hold is out-paid by another asset in 90%+ of rooms
+
+Cliffs close to a coin flip (validation rooms)
+  melt       Snowcoins > 20%    median share  20.2% vs 20% (+0.2 pts), P(crossed) = 0.54  -> close to a coin flip
+  toy_crowd  Toy > 25%          median share  24.5% vs 25% (-0.5 pts), P(crossed) = 0.42  -> close to a coin flip
+
+[done in 5.7s]

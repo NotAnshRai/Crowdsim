@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with OpenMP (warnings are errors)
+        run: make CFLAGS="-O2 -std=c11 -Wall -Wextra -pedantic -Werror"
+
+      - name: Unit tests
+        run: ./crowdsim --mode test
+
+      - name: Replay Day 6 (110.5 and 200 must be exact)
+        run: ./crowdsim --mode replay
+
+      - name: days/day06.cfg matches the built-in config
+        run: make check-config
+
+      - name: One thread and OpenMP print identical numbers
+        run: |
+          gcc -O2 -std=c11 -Wall -Wextra -pedantic -Werror -o crowdsim1 crowdsim.c -lm
+          ./crowdsim  --mode prior --rooms 500 | grep -v "thread\|done in" > multi.txt
+          ./crowdsim1 --mode prior --rooms 500 | grep -v "thread\|done in" > single.txt
+          diff multi.txt single.txt
+
+      - name: Smoke-test every mode
+        run: |
+          ./crowdsim --mode calibrate --abc-draws 20000
+          ./crowdsim --mode optimise --rooms 300 --val-rooms 300 --step 5
+          ./crowdsim --mode optimise --posterior days/day06_posterior.txt --rooms 300 --val-rooms 300 --step 10
+          ./crowdsim --mode sensitivity --rooms 200 --step 10
+          ./crowdsim --config days/example_lighthouse.cfg --mode optimise --rooms 300 --val-rooms 300 --step 5

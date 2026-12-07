@@ -1,0 +1,90 @@
+crowdsim | Day 6 - North Pole Commodity Exchange | built-in Day 6 config | seed 20261206 | 2 threads
+
+CALIBRATE: rejection ABC -- which crowd mixes could have produced the real room?
+Draw 400000 crowd mixes from the prior; simulate each as a room of 470 players; accept it if
+  every share is within 1.5 pts of 21.4/6.1/25.9/20.6/25.9
+  the regime is the real one: melt+toy_crowd+ins_crowd
+  each listed common answer is sent by |simulated - real| <= 2 sqrt(real) + 2 players
+
+Crowd prior: share of the room per group (varies from room to room; conc_groups 40, conc_within 20)
+  group        mean     p5    p95  archetypes
+  ai          0.550  0.421  0.675  28
+  allin       0.124  0.052  0.218  5
+  human       0.200  0.107  0.312  7
+  random      0.125  0.052  0.219  1
+
+  rejected  pre-screen: expected room hopeless       95382
+  rejected  a share more than tol away              300899
+  rejected  wrong regime                              1459
+  rejected  common-answer counts implausible          1621
+  ACCEPTED                                             639   (0.16%)   21.9s
+
+How likely was a room like the real one under the prior? P = 1.60e-03 (se 6.3e-05),
+i.e. about 1 simulated room in 626 looks like it.
+
+Accepted group shares (the posterior)   prior mean   posterior mean     5%      95%
+  ai                                         0.550          0.512    0.403    0.623
+  allin                                      0.125          0.108    0.067    0.154
+  human                                      0.200          0.194    0.100    0.301
+  random                                     0.125          0.186    0.113    0.262
+
+Accepted archetype weights (share of the room), largest posterior mean first
+  archetype         group   kind    allocation        prior    post      5%     95%
+  uniform           random  random  -                0.1250  0.1858  0.1130  0.2617
+  other_np~         ai      jitter  0/0/70/15/15     0.0295  0.0427  0.0048  0.0911
+  chatgpt_np_b~     ai      jitter  3/0/52/10/35     0.0295  0.0414  0.0031  0.1026
+  diversified_a     human   jitter  20/0/30/20/30    0.0377  0.0380  0.0111  0.0829
+  diversified_b     human   jitter  30/0/30/20/20    0.0377  0.0357  0.0106  0.0745
+  diversified_c     human   jitter  40/0/25/20/15    0.0377  0.0357  0.0110  0.0709
+  allin_Snowcoins   allin   exact   0/0/0/100/0      0.0375  0.0330  0.0169  0.0537
+  candy_heavy       human   dirich  60/2/20/12/6     0.0377  0.0326  0.0099  0.0687
+  chatgpt_np_a~     ai      jitter  5/0/26/29/40     0.0295  0.0325  0.0025  0.0911
+  gemini_np_a~      ai      jitter  0/0/20/35/45     0.0295  0.0313  0.0021  0.0863
+  gemini_np_b~      ai      jitter  0/0/20/32/48     0.0295  0.0305  0.0023  0.0844
+  chatgpt_1p~       ai      jitter  0/0/16/42/42     0.0295  0.0304  0.0023  0.0828
+  allin_Insurance   allin   exact   0/0/0/0/100      0.0312  0.0289  0.0141  0.0501
+  gemini_1p~        ai      jitter  25/0/25/20/30    0.0295  0.0275  0.0013  0.0762
+  iter_d~           ai      jitter  53/0/42/0/5      0.0295  0.0236  0.0017  0.0638
+  claude_np~        ai      jitter  35/0/10/25/30    0.0295  0.0225  0.0012  0.0661
+  iter_b~           ai      jitter  64/0/25/10/1     0.0295  0.0207  0.0014  0.0599
+  chatgpt_np_c~     ai      jitter  0/0/13/0/87      0.0295  0.0207  0.0020  0.0516
+  iter_c~           ai      jitter  66/0/23/11/0     0.0295  0.0206  0.0013  0.0543
+  iter_a~           ai      jitter  60/0/20/15/5     0.0295  0.0204  0.0018  0.0600
+  allin_Toy         allin   exact   0/0/100/0/0      0.0250  0.0203  0.0079  0.0351
+  claude_1p~        ai      jitter  65/0/15/10/10    0.0295  0.0193  0.0013  0.0574
+  snow_tilt         human   dirich  10/5/15/60/10    0.0189  0.0192  0.0033  0.0452
+  insurance_tilt    human   dirich  10/0/25/5/60     0.0189  0.0192  0.0029  0.0463
+  other_np          ai      exact   0/0/70/15/15     0.0098  0.0154  0.0000  0.0614
+  allin_Candy       allin   exact   100/0/0/0/0      0.0187  0.0147  0.0037  0.0325
+  equal_split       human   exact   20/20/20/20/20   0.0113  0.0133  0.0009  0.0393
+  chatgpt_np_b      ai      exact   3/0/52/10/35     0.0098  0.0130  0.0000  0.0546
+  allin_Reindeer    allin   exact   0/100/0/0/0      0.0125  0.0113  0.0023  0.0223
+  chatgpt_np_a      ai      exact   5/0/26/29/40     0.0098  0.0113  0.0000  0.0463
+  chatgpt_1p        ai      exact   0/0/16/42/42     0.0098  0.0107  0.0000  0.0457
+  gemini_np_b       ai      exact   0/0/20/32/48     0.0098  0.0098  0.0000  0.0421
+  gemini_np_a       ai      exact   0/0/20/35/45     0.0098  0.0096  0.0000  0.0426
+  gemini_1p         ai      exact   25/0/25/20/30    0.0098  0.0085  0.0000  0.0388
+  iter_d            ai      exact   53/0/42/0/5      0.0098  0.0081  0.0000  0.0319
+  claude_np         ai      exact   35/0/10/25/30    0.0098  0.0077  0.0000  0.0353
+  iter_c            ai      exact   66/0/23/11/0     0.0098  0.0071  0.0000  0.0324
+  iter_a            ai      exact   60/0/20/15/5     0.0098  0.0070  0.0000  0.0322
+  chatgpt_np_c      ai      exact   0/0/13/0/87      0.0098  0.0068  0.0000  0.0278
+  iter_b            ai      exact   64/0/25/10/1     0.0098  0.0068  0.0000  0.0297
+  claude_1p         ai      exact   65/0/15/10/10    0.0098  0.0064  0.0000  0.0271
+
+Posterior predictive checks (accepted rooms vs what happened)
+  share of the room (%)           Candy   Reindeer        Toy  Snowcoins  Insurance
+  accepted rooms (mean)            21.6        5.5       26.0       21.0       25.9
+  real                             21.4        6.1       25.9       20.6       25.9
+  0/0/0/0/100    sent by  14.1 players [90%:  8-24]   real 18
+  0/0/0/100/0    sent by  15.5 players [90%:  8-25]   real 17
+  0/0/100/0/0    sent by   9.2 players [90%:  3-15]   real 8
+  0/100/0/0/0    sent by   5.5 players [90%:  0-11]   real 5
+  0/0/30/0/70    sent by   0.0 players [90%:  0- 0]   real 4
+  most common OTHER answer: 22.7 players [90%: 10-45]   real: at most 4   <- the model copies AI answers too exactly
+  a 110.5-coin plan ranks 152th [90%: 129-175]   real: 190th   (within 23 places in 15% of rooms)
+  0/0/0/0/100 is the top value in 100% of rooms, shared by 13 players (median; real 18)
+
+Saved the 639 accepted crowd mixes to days/day06_posterior.txt (reuse them with --posterior days/day06_posterior.txt)
+
+[done in 22.0s]

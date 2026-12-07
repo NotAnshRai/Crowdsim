@@ -1,0 +1,44 @@
+crowdsim unit tests
+  ok    xoshiro256** reference outputs: 11520 0 1509978240
+  ok    same (seed, stream, index) gives the same stream
+  ok    neighbouring indices give different streams
+  ok    Day 6 config: A=5 F=4 rules=5 coins=100 n=470
+  ok    cliff labels found
+  ok    archetypes: 41, groups: 4
+  ok    value grid: step 5000, 1001 values
+  ok    Day 6 regime = melt+toy_crowd+ins_crowd
+  ok    Day 6 multipliers 1.5/1/0.5/0/2
+  ok    53/0/42/0/5 = 110.5 exactly (got 1105000)
+  ok    0/0/0/0/100 = 200 exactly
+  ok    Snowcoins at exactly 20.0% do not melt
+  ok    Snowcoins at 20.002% melt
+  ok    Toy cliff exactly at 25%
+  ok    Insurance cliff exactly at 15%
+  ok    Reindeer cliff exactly at 40%
+  ok    regime at exactly 20% Snow / 25% Toy has only ins_crowd
+  ok    no melt: Snowcoins pay 5x, Insurance 0x, Toy 3x
+  ok    Insurance pays 4x after a melt, 2x if also over 15%
+  ok    binary search: 1 below, 2 tied
+  ok    tie counts half: 66.67
+  ok    18-way tie at the top scores 98.19
+  ok    relative scoring: best 100, worst 0, median 50
+  ok    rank 190/470 with 59.5 points = exactly 2 ties (got 1 solutions)
+  ok    largest-remainder rounding: sums to 100, never negative, zeros stay zero
+  ok    tweaked archetype exists
+  ok    jitter of 0/0/16/42/42 keeps Candy and Reindeer at 0 and sums to 100
+  ok    Gamma(0.3) mean 0.3026
+  ok    Gamma(1.0) mean 1.0027
+  ok    Gamma(4.5) mean 4.4979
+  ok    Dirichlet(2,3,5) means 0.200 0.301 0.499
+  ok    multinomial: 100 coins, none in a zero-probability asset
+  ok    step 5: 10626 distinct splits incl. 5 all-in corners
+  ok    step 2: 316251 splits; step 1: 4598126
+  ok    allocation code round trip
+  ok    others hold 9350 Snow: your 51st Snowcoin melts the room (k = 51)
+  ok    50 Snow keeps it frozen, 51 melts it
+  ok    rank table == binary search for all 1001 values
+  ok    warns about 53 Candy when P(melt & ins_crowd) = 0.95
+  ok    no warning for 100 Insurance
+  ok    rooms are reproducible from the seed
+
+ALL TESTS PASSED: 41 of 41 checks passed
